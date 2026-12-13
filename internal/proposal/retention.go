@@ -1,0 +1,177 @@
+package proposal
+
+import (
+	"awaitok/internal/catalog"
+	"context"
+	"database/sql"
+	"time"
+)
+
+const dayMillis = 86400000
+
+func migrateRetention(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+ ALTER TABLE actions ADD COLUMN unresolved_at INTEGER;
+ ALTER TABLE actions ADD COLUMN completed_at INTEGER;
+ ALTER TABLE actions ADD COLUMN purged INTEGER NOT NULL DEFAULT 0;
+ UPDATE actions SET completed_at=expires_at WHERE status='expired';
+ UPDATE actions SET completed_at=(SELECT max(at) FROM audit e WHERE e.action_id=actions.id AND e.event='rejected') WHERE status='rejected';
+ CREATE TRIGGER expire_completion AFTER UPDATE OF status ON actions WHEN NEW.status='expired' BEGIN
+ UPDATE actions SET completed_at=NEW.expires_at WHERE id=NEW.id;
+ END;
+ CREATE TRIGGER reject_completion AFTER INSERT ON audit WHEN NEW.event='rejected' BEGIN
+ UPDATE actions SET completed_at=NEW.at WHERE id=NEW.action_id;
+ END;
+ CREATE TABLE approval_hashes(action_id TEXT PRIMARY KEY REFERENCES actions(id),hash TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS decisions(action_id TEXT,hash TEXT);
+ INSERT INTO approval_hashes SELECT action_id,hash FROM decisions;
+ DROP TABLE decisions;
+ ALTER TABLE outbox ADD COLUMN retry_cycle INTEGER NOT NULL DEFAULT 0;
+ CREATE INDEX requests_action ON proposal_requests(action_id);
+ PRAGMA user_version=4;`)
+	if err != nil {
+		return err
+	}
+	// Older releases did not record acknowledgment or first suspension time.
+	// Start conservative windows at upgrade for these jobs.
+	now := reviewNow().UnixMilli()
+	if _, err := tx.Exec(`UPDATE actions SET completed_at=? WHERE id IN (SELECT action_id FROM outbox WHERE delivery_status='delivered')`, now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE actions SET unresolved_at=? WHERE id IN (SELECT action_id FROM outbox WHERE delivery_status IN ('suspended','exhausted'))`, now); err != nil {
+		return err
+	}
+	var legacy bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='unbound_outbox')").Scan(&legacy); err != nil {
+		return err
+	}
+	if legacy {
+		_, err = tx.Exec("UPDATE actions SET unresolved_at=? WHERE id IN (SELECT action_id FROM unbound_outbox)", now)
+	}
+	return err
+}
+
+// Acknowledgment starts ordinary retention. A resume never restarts the
+// unresolved clock. Record both transitions inside the outbox transaction.
+func deliveryClock(ctx context.Context, tx *sql.Tx, id, state string) error {
+	var q string
+	switch state {
+	case "delivered":
+		q = "UPDATE actions SET completed_at=? WHERE id=?"
+	case "suspended", "exhausted":
+		q = "UPDATE actions SET unresolved_at=coalesce(unresolved_at,?) WHERE id=?"
+	default:
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, q, reviewNow().UnixMilli(), id)
+	return err
+}
+
+// Include retired types using global settings. Rebuild before serving so
+// changes apply to existing actions without changing their approval hashes.
+func (s *Store) ConfigureRetention(d *catalog.Deployment) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS retention(type TEXT PRIMARY KEY,payload INTEGER,audit_ms INTEGER,replay INTEGER,unresolved INTEGER);
+ DELETE FROM retention;`); err != nil {
+		return err
+	}
+	defaults := d.Retention
+	if _, err := tx.Exec("INSERT INTO retention SELECT DISTINCT type,?,?,?,? FROM actions", defaults.Payload*dayMillis, defaults.Audit*dayMillis, defaults.Idempotency*dayMillis, defaults.Unresolved*dayMillis); err != nil {
+		return err
+	}
+	for _, a := range d.Actions {
+		p := a.Retention
+		if _, err := tx.Exec("INSERT OR REPLACE INTO retention VALUES(?,?,?,?,?)", a.Type, p.Payload*dayMillis, p.Audit*dayMillis, p.Idempotency*dayMillis, p.Unresolved*dayMillis); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Sweep small batches independently of reads and replays.
+func (s *Store) Retain(ctx context.Context) error {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		if err := s.cleanup(ctx); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+	}
+	return nil
+}
+
+func (s *Store) cleanup(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := reviewNow().UnixMilli()
+	for _, q := range []string{
+		`UPDATE actions SET status='expired' WHERE id IN (SELECT id FROM actions WHERE status IN ('pending','blocked') AND expires_at<=? LIMIT 64)`,
+		`DELETE FROM audit WHERE id IN (SELECT e.id FROM audit e JOIN actions a ON a.id=e.action_id JOIN retention USING(type) WHERE at<=?-audit_ms LIMIT 64)`,
+		`DELETE FROM delivery_attempts WHERE id IN (SELECT e.id FROM delivery_attempts e JOIN actions a ON a.id=e.action_id JOIN retention USING(type) WHERE started<=?-audit_ms AND (code IS NOT NULL OR NOT EXISTS(SELECT 1 FROM outbox o WHERE o.action_id=a.id AND o.lease_until<>0)) LIMIT 64)`,
+		`DELETE FROM proposal_requests WHERE action_id IN (SELECT action_id FROM proposal_requests p JOIN actions a ON action_id=a.id JOIN retention w ON w.type=a.type WHERE completed_at<=?-w.replay LIMIT 64)`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, now); err != nil {
+			return err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT a.id,unresolved FROM actions a JOIN retention USING(type) LEFT JOIN outbox o ON a.id=o.action_id
+ WHERE a.purged=0 AND coalesce(o.lease_until,0)=0 AND
+ (a.completed_at<=?1-payload OR (a.completed_at IS NULL AND a.unresolved_at<=?1-unresolved)) LIMIT 64`, now)
+	if err != nil {
+		return err
+	}
+	ids := map[string]int64{}
+	for rows.Next() {
+		var id string
+		var window int64
+		if err := rows.Scan(&id, &window); err != nil {
+			rows.Close()
+			return err
+		}
+		ids[id] = window
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return tx.Commit()
+	}
+	var legacy bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='unbound_outbox')").Scan(&legacy); err != nil {
+		return err
+	}
+	for id, window := range ids {
+		if legacy {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unbound_outbox WHERE action_id=?", id); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET envelope=x'',next_attempt_at=0,
+ delivery_status=CASE WHEN delivery_status='delivered' THEN 'delivered' ELSE 'unknown' END WHERE action_id=?`, id); err != nil {
+			return err
+		}
+		// Keep the frozen account binding and fingerprints for history authorization.
+		if _, err := tx.ExecContext(ctx, `UPDATE revisions SET envelope=CAST(json_remove(CAST(envelope AS TEXT),'$.payload') AS BLOB) WHERE action_id=?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE actions SET purged=1,completed_at=coalesce(completed_at,unresolved_at+?) WHERE id=?`, window, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

@@ -1,0 +1,154 @@
+package webhook
+
+import (
+	"crypto/ed25519"
+	"crypto/mldsa"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Verifier uses only locally supplied trust settings. TargetURI must be
+// the exact external URL. Forwarding headers are ignored.
+type Verifier struct {
+	Profile     string
+	TargetURI   string
+	Ed25519Keys map[string]ed25519.PublicKey
+	Keys        map[string]*mldsa.PublicKey
+	Now         func() time.Time
+}
+
+type Envelope struct {
+	ActionID          string          `json:"action_id"`
+	Revision          int64           `json:"revision"`
+	Type              string          `json:"type"`
+	SignatureProfile  string          `json:"signature_profile,omitempty"`
+	AuthMode          string          `json:"auth_mode,omitempty"`
+	AuthHeader        string          `json:"auth_header,omitempty"`
+	ConnectionLabel   string          `json:"connection_label,omitempty"`
+	ConnectionID      string          `json:"connection_id,omitempty"`
+	ExternalAccountID string          `json:"external_account_id,omitempty"`
+	Destination       string          `json:"destination"`
+	Payload           json.RawMessage `json:"payload"`
+	ContractSHA256    string          `json:"contract_sha256"`
+	ConfigSHA256      string          `json:"config_sha256"`
+	ContentDigest     string          `json:"-"`
+}
+
+var invalid = errors.New("invalid AwaitOK webhook")
+var input = regexp.MustCompile(`^` + regexp.QuoteMeta(components) + `;created=([0-9]{1,15});expires=([0-9]{1,15});keyid="([a-zA-Z0-9._-]{1,128})";alg="(ml-dsa-44|ed25519)"$`)
+
+func field(r *http.Request, name string) string {
+	values := r.Header.Values(name)
+	if len(values) != 1 {
+		return ""
+	}
+	return values[0]
+}
+
+// MaxEnvelopeBytes bounds the serialized webhook body, including all metadata.
+const MaxEnvelopeBytes = 1 << 20
+
+// Verify consumes at most 1 MiB plus one overflow byte. The caller must
+// independently deduplicate the returned key before executing the action.
+func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
+	target, err := url.Parse(v.TargetURI)
+	if err != nil || target.Host == "" || target.Host != r.Host || target.RequestURI() != r.URL.RequestURI() ||
+		(r.URL.IsAbs() && r.URL.String() != v.TargetURI) ||
+		(r.TLS != nil && target.Scheme != "https") ||
+		r.Method != "POST" || field(r, "Content-Type") != "application/json" || r.Body == nil {
+		return Envelope{}, "", invalid
+	}
+	key, hash := field(r, "Idempotency-Key"), field(r, "Content-Digest")
+	if !v.verifySignatures(r, key, hash) {
+		return Envelope{}, "", invalid
+	}
+
+	const limit = MaxEnvelopeBytes
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil || len(body) > limit || digest(body) != hash {
+		return Envelope{}, "", invalid
+	}
+	// Only omission may defer identification to the receiver's local mapping.
+	var wire struct {
+		Envelope
+		External json.RawMessage `json:"external_account_id"`
+	}
+	if json.Unmarshal(body, &wire) != nil {
+		return Envelope{}, "", invalid
+	}
+	e := wire.Envelope
+	if wire.External != nil && (json.Unmarshal(wire.External, &e.ExternalAccountID) != nil || strings.TrimSpace(e.ExternalAccountID) == "") {
+		return Envelope{}, "", invalid
+	}
+	if e.Destination != v.TargetURI || e.Revision < 1 || key != fmt.Sprintf("%s.%d", e.ActionID, e.Revision) {
+		return Envelope{}, "", invalid
+	}
+	id, err := uuid.Parse(e.ActionID)
+	if err != nil || id.String() != e.ActionID {
+		return Envelope{}, "", invalid
+	}
+	e.ContentDigest = hash
+	return e, key, nil
+}
+
+func (v Verifier) verifySignatures(r *http.Request, key, hash string) bool {
+	required := algorithms(v.Profile)
+	inputs := strings.SplitN(field(r, "Signature-Input"), ", ", 3)
+	sigs := strings.SplitN(field(r, "Signature"), ", ", 3)
+	if required == nil || len(inputs) != len(required) || len(sigs) != len(required) {
+		return false
+	}
+	now := time.Now
+	if v.Now != nil {
+		now = v.Now
+	}
+	ts := now().Unix()
+	var previousID string
+	for i, alg := range required {
+		label := fmt.Sprintf("sig%d=", i+1)
+		params, ok := strings.CutPrefix(inputs[i], label)
+		m := input.FindStringSubmatch(params)
+		if !ok || m == nil || alg != m[4] || previousID == m[3] {
+			return false
+		}
+		previousID = m[3]
+		created, _ := strconv.ParseInt(m[1], 10, 64)
+		expires, _ := strconv.ParseInt(m[2], 10, 64)
+		if expires-created != 60 || ts < created || ts >= expires {
+			return false
+		}
+		sig, ok := strings.CutPrefix(sigs[i], label+":")
+		size := mldsa.MLDSA44().SignatureSize()
+		if alg == Ed25519 {
+			size = ed25519.SignatureSize
+		}
+		if !ok || len(sig) != base64.StdEncoding.EncodedLen(size)+1 || !strings.HasSuffix(sig, ":") {
+			return false
+		}
+		raw, err := base64.StdEncoding.Strict().DecodeString(sig[:len(sig)-1])
+		if err != nil || len(raw) != size {
+			return false
+		}
+		base := signatureBase(v.TargetURI, hash, key, params)
+		if alg == Ed25519 {
+			pk := v.Ed25519Keys[m[3]]
+			if len(pk) != ed25519.PublicKeySize || !ed25519.Verify(pk, base, raw) {
+				return false
+			}
+		} else if pk := v.Keys[m[3]]; pk == nil || pk.Parameters() != mldsa.MLDSA44() || mldsa.Verify(pk, base, raw, nil) != nil {
+			return false
+		}
+	}
+	return true
+}

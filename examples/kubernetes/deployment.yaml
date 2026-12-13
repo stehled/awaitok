@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: awaitok
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: awaitok}
+  template:
+    metadata:
+      labels: {app: awaitok}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: awaitok
+          image: ghcr.io/stehled/awaitok:0.1.0
+          args: [serve, /install/config/deployment.json]
+          env:
+            - {name: AWAITOK_DATA_DIR, value: /data}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - {name: management, containerPort: 8082}
+          startupProbe:
+            httpGet: {path: /health/startup, port: management}
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /health/ready, port: management}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /health/live, port: management}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          volumeMounts:
+            - {name: config, mountPath: /install/config, readOnly: true}
+            - {name: keys, mountPath: /install/secrets, readOnly: true}
+            - {name: database, mountPath: /data}
+      volumes:
+        - name: config
+          configMap:
+            name: awaitok
+            items:
+              - {key: deployment.json, path: deployment.json}
+              - {key: note.create.json, path: actions.d/note.create.json}
+        - name: keys
+          secret:
+            secretName: awaitok-signing
+            defaultMode: 288
+        - name: database
+          persistentVolumeClaim: {claimName: awaitok}

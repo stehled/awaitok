@@ -1,0 +1,13 @@
+**
+!LICENSE
+!go.mod
+!go.sum
+!cmd/**/*.go
+!internal/**/*.go
+!pkg/**/*.go
+**/*_test.go
+!internal/catalog/example/note.create.json
+!internal/catalog/example/deployment.json.tmpl
+!internal/proposal/review.html
+!pkg/schema/*-v1.json
+!examples/local/executor/executor.go

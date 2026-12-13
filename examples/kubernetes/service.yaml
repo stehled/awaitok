@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: awaitok-management
+spec:
+  type: ClusterIP
+  selector: {app: awaitok}
+  ports:
+    - {name: management, port: 8082, targetPort: management}

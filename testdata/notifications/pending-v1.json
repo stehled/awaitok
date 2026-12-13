@@ -1,0 +1,7 @@
+{
+  "event": "action.pending",
+  "action_id": "c708caa4-ac72-46b2-bb26-ee327039aabf",
+  "type": "note.create",
+  "review_url": "https://ui.example.org/actions/c708caa4-ac72-46b2-bb26-ee327039aabf",
+  "expires_at": "2026-12-13T20:30:45.123Z"
+}

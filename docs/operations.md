@@ -1,0 +1,104 @@
+# Operate AwaitOK
+
+Run one process and one replica per SQLite database. Use a private local
+filesystem with locking. Protect the whole directory, including journals.
+Set AWAITOK_DATA_DIR to the writable directory containing awaitok.db for
+both serve and backup. By default serve uses the configuration directory
+and backup uses the working directory. Back up before upgrading.
+
+Use [Compose](docker.md) for containers. For other identity providers
+follow the [JWT gateway guide](gateway.md) instead of the Cloudflare steps.
+
+## Establish the trust boundaries
+
+1. Configure separate Cloudflare Access applications with different hostnames
+   and audience tags. Enable Managed OAuth for MCP. Require interactive IdP
+   login and MFA on the UI. Enforce MFA at the provider. Exclude bypass and
+   service-token policies. Never give the agent browser credentials.
+2. Run the Tunnel connector separately on the same host or in the same
+   network namespace. Route only the MCP hostname to
+   `http://127.0.0.1:8080` and the review hostname to
+   `http://127.0.0.1:8081`. Deny unmatched routes. Preserve the public Host,
+   HTTPS Origin and Access assertion. Do not cache personalized responses,
+   publish origin ports or buffer MCP streams. Clients use HTTPS and
+   the MCP path is `/mcp`.
+3. Set access.issuer to the exact team issuer. Fill each channel's host
+   (without scheme), listen (loopback IP and port) and audience. Obtain the
+   team's RSA signing keys through a trusted channel. Map each kid in
+   access.keys to standard base64 of the PKCS#1 DER RSA public key, at least
+   2048 bits. For a trusted PEM public key use
+   `openssl rsa -pubin -in access.pem -RSAPublicKey_out -outform DER | openssl base64 -A`.
+   Refresh these pins manually with overlap during rotations. Empty keys
+   deny all users.
+4. Assign roles by exact issuer and subject. AwaitOK expects one
+   Cf-Access-Jwt-Assertion with RS256, a known kid, matching issuer,
+   exactly the listener's audience, type app, sub, email, iat and exp.
+   Synchronize clocks. In authorized staging verify both real login flows,
+   MFA, wrong-audience refusal, direct links and POST Origin handling before
+   trusting the setup. The offline tests use synthetic assertions.
+5. Provision an independent [executor](writing-executors.md). Replace the
+   sample destination with its fixed HTTPS URL and verify the account
+   mapping. Restrict outbound access to approved services. A loopback
+   receiver in a container needs the same network namespace.
+
+## Sign and start
+
+Create keys once outside the repository in a protected directory. For example,
+as the provisioning user in an empty directory run
+
+```sh
+umask 077
+awaitok keygen awaitok-ml-dsa-44 notes.pub
+awaitok export-public awaitok-ml-dsa-44 > exported.pub
+cmp notes.pub exported.pub
+```
+
+Mount only the private file at signing_key_file, by default
+`/run/secrets/awaitok-ml-dsa-44`. Pin notes.pub at the executor under
+signing_key_id (default local). The Connection signature_profile defaults
+to ml-dsa-44. For ed25519 or hybrid use `keygen --alg ed25519 PRIVATE PUBLIC`
+and configure ed25519_key_file and ed25519_key_id. Hybrid requires both
+algorithms and distinct IDs. Distribute new public keys first, switch files
+and IDs, restart and retain old trust until outstanding signatures expire.
+Never reuse the published test identities.
+
+Run as an unprivileged user. From the prepared data directory run
+`awaitok validate` then `awaitok serve`. The latter immediately starts
+delivery, retention and notification workers. Restart to apply configuration
+changes. Send SIGTERM or interrupt to stop. Allow time for worker cancellation,
+a ten-second HTTP drain and database close before forcing termination.
+
+## Diagnostics
+
+Service logs are JSON lines with UTC time, level, component and event.
+Collect info and debug on stdout and warnings and errors on stderr.
+Set AWAITOK_LOG_LEVEL=debug temporarily for request activity. Keep logs
+private and bound their lifetime. CLI results use stdout and diagnostics
+use stderr. Check exit status. History is the durable decision record.
+
+| Symptom | Check |
+| --- | --- |
+| service_failed | Validate pins, file paths, secret permissions, signing profile, DB directory and listener conflicts. Errors intentionally omit raw inputs. |
+| Access denied or no tools | Compare hosts, issuer, key IDs, audience, clocks, roles and both grant lists. Refresh discovery per user. |
+| Stale review | Reload the latest revision. Check the original deadline and configuration changes before a new proposal. |
+| Suspended or exhausted delivery | Inspect Delivery and receiver records by action ID and revision. Check binding, URI, CA bundle, clocks, signature keys, credentials and response status. |
+| Missing alert | Check subscriptions, URL file and notification diagnostics separately from executor delivery. |
+
+Reporting is off by default. To opt in inject SENTRY_DSN as a protected
+environment variable only for serve. Use an HTTPS DSN from your operator.
+Malformed DSNs can prevent startup. Selected unexpected failures and
+recovered panics send a fixed category, component, release, time and event
+metadata. Raw exceptions, identities, request bodies, breadcrumbs and traces
+are excluded. Ordinary policy rejections stay local. The queue is bounded
+and reports can be dropped. Offline CLI commands never send telemetry.
+
+## Retention and recovery
+
+Set retention globally or per action. Defaults keep payloads for 30 days
+after acknowledgment, rejection or expiry, audit for 365 days per event
+and request deduplication for 365 days after completion. An expired request
+ID can create new work. Unresolved deliveries lose bodies and retry rights
+90 days after first exhaustion or suspension by default. A manual retry
+does not extend this window. Reconcile unknown effects before proposing
+again. Follow the [recovery drill](backup.md) before enabling restored
+workers. Backups have independent retention and may resurrect queued work.

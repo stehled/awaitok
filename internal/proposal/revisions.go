@@ -1,0 +1,172 @@
+package proposal
+
+import (
+	"awaitok/internal/catalog"
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/url"
+
+	"strings"
+	"unicode/utf8"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+type editor struct {
+	Path, Value string
+	JSON        bool
+}
+type change struct{ Path, Before, After string }
+
+// A grant on a container is not a grant on its descendants.
+func container(value any) bool {
+	switch value.(type) {
+	case map[string]any, []any:
+		return true
+	}
+	return false
+}
+
+func literal(payload map[string]any, path string) string {
+	value, ok, _ := catalog.FieldAt(payload, path)
+	if !ok {
+		return "Absent"
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.Encode(value)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action) error {
+	if len(v.Envelope.Payload) == 0 {
+		return nil
+	}
+	data, err := jsonschema.UnmarshalJSON(bytes.NewReader(v.Envelope.Payload))
+	if err != nil {
+		return err
+	}
+	payload := data.(map[string]any)
+	v.Fields = describe("", a.Validator, payload)
+	var raw bytes.Buffer
+	json.Indent(&raw, v.Envelope.Payload, "", "  ")
+	v.Raw = raw.String()
+	if v.Revision > 1 {
+		var original []byte
+		if err := q.QueryRowContext(ctx, "SELECT envelope FROM revisions WHERE action_id=? AND revision=1", v.ID).Scan(&original); err != nil {
+			return err
+		}
+		var start struct{ Payload json.RawMessage }
+		if err := json.Unmarshal(original, &start); err != nil {
+			return err
+		}
+		first, err := jsonschema.UnmarshalJSON(bytes.NewReader(start.Payload))
+		if err != nil {
+			return err
+		}
+		for _, path := range a.EditPaths {
+			before, after := literal(first.(map[string]any), path), literal(payload, path)
+			if before != after {
+				v.Changes = append(v.Changes, change{path, before, after})
+			}
+		}
+	}
+	if v.CSRF != "" {
+		for _, path := range a.EditPaths {
+			value, ok, set := catalog.FieldAt(payload, path)
+			if set == nil || container(value) {
+				continue
+			}
+
+			text, str := value.(string)
+			if ok && !str {
+				text = literal(payload, path)
+			}
+			v.Editors = append(v.Editors, editor{path, text, !str})
+		}
+	}
+	return nil
+}
+
+func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a catalog.Action, roles []string, form url.Values) ([]fieldError, error) {
+	data, err := jsonschema.UnmarshalJSON(bytes.NewReader(v.Envelope.Payload))
+	if err != nil {
+		return nil, err
+	}
+	payload := data.(map[string]any)
+	remaining := len(form) - 4
+	for _, path := range a.EditPaths {
+		values, ok := form["edit:"+path]
+		if !ok {
+			continue
+		}
+		value, exists, set := catalog.FieldAt(payload, path)
+		if len(values) != 1 || set == nil || container(value) || !utf8.ValidString(values[0]) {
+			return []fieldError{{path, "Invalid edit"}}, nil
+		}
+		remaining--
+
+		if old, str := value.(string); str {
+			// Browsers submit line breaks as CRLF. Preserve unchanged source bytes.
+			normalize := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n") }
+			if normalize(values[0]) != normalize(old) {
+				set(normalize(values[0]))
+			}
+		} else {
+			raw := []byte(values[0])
+			if !exists && len(raw) == 0 {
+				continue
+			}
+			if catalog.CheckJSON(raw) != nil {
+				return []fieldError{{path, "Expected a JSON value"}}, nil
+			}
+			replacement, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+			if err != nil || container(replacement) {
+				return []fieldError{{path, "Expected a single JSON scalar"}}, nil
+			}
+			set(replacement)
+		}
+	}
+	if remaining != 0 {
+		return []fieldError{{"", "Only listed fields can be edited"}}, nil
+	}
+	if err := a.Validator.Validate(payload); err != nil {
+		var fields []fieldError
+		collect(err.(*jsonschema.ValidationError), &fields)
+		return fields, nil
+	}
+	if rule := a.Prohibition(v.Proposer, roles, payload); rule != "" {
+		return []fieldError{{"", "Edit prohibited by rule " + rule}}, nil
+	}
+	e := v.Envelope
+	e.Payload, err = json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Equal(e.Payload, v.Envelope.Payload) {
+		return []fieldError{{"", "No changes to save"}}, nil
+	}
+	e.Revision++
+	body, err := marshalEnvelope(e)
+	if err == errEnvelopeSize {
+		return []fieldError{{"", err.Error()}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := reviewNow().UnixMilli()
+	if now >= v.Expires {
+		return []fieldError{{"", "Approval deadline passed"}}, nil
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO revisions(action_id,revision,envelope,hash) VALUES(?,?,?,?)", v.ID, e.Revision, body, digest(body)); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE actions SET status='pending', current_revision=? WHERE id=?", e.Revision, v.ID); err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,'edited',?,?,?)", v.ID, e.Revision, now, p.Issuer, p.Subject)
+	return nil, err
+}

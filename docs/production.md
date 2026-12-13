@@ -1,0 +1,64 @@
+# Production deployment
+
+![Approval and delivery boundaries](assets/flow.svg)
+
+Start with [quick setup](../QUICKSTART.md). Only use a trusted image.
+Use a pinned release tag or digest, a single replica, local persistent
+storage and a backup location outside the container.
+
+## Before accepting proposals
+
+1. Configure [Cloudflare](operations.md#establish-the-trust-boundaries)
+   or a [JWT gateway](gateway.md). Give the proxy access to loopback via
+   `network_mode: "service:awaitok"` in Compose or a sidecar in the same Pod.
+   Keep the management listener off public routes. Verify TLS and MFA.
+2. Route the agent hostname to 127.0.0.1:8080 and the review hostname to
+   127.0.0.1:8081. Preserve Host, Origin and the signed assertion. Use
+   `https://mcp.example.org/mcp`. The path /mcp/ redirects to /mcp with
+   HTTP 308. Verify an MCP token is rejected at the review host.
+3. Review [rules](rules.md), [permissions](connections.md) and
+   [executor verification](publishing-webhooks.md). Test against a sandbox
+   executor. Protect the private signing key and back up deduplication data.
+4. Run doctor and validate again. Confirm expected tools, one approved test
+   delivery and the durable receipt. Health checks alone cannot verify login,
+   authorization or the executor.
+
+## Management
+
+Optional top-level settings in deployment.json default to
+
+```json
+{"management":{"listen":"127.0.0.1:8082","metrics":false}}
+```
+
+| GET | HTTP 200 | Failure |
+| --- | --- | --- |
+| /health/startup | Initialization including migrations completed | Connection unavailable during initialization |
+| /health/live | HTTP process responds | Connection unavailable if stopped |
+| /health/ready or /health | SQLite outbox readable and service accepting work | 503 on drain or failed check |
+| /metrics | Prometheus gauges when enabled | 404 by default |
+
+Probes are unauthenticated. Restrict network access. No external dependency
+is polled. Retained action and delivery counts are gauges and can fall after
+purges. The oldest queued revision age is measured from its approval.
+Use `docker compose exec -T awaitok /awaitok healthcheck /install/config/deployment.json`
+for a custom bind address. See [Kubernetes](../examples/kubernetes/README.md)
+for Pod IP probes. SIGTERM marks readiness unavailable and stops new work.
+Allow at least 30 seconds for the bounded drain and database close.
+
+## Upgrade and rollback
+
+1. Back up the configuration, secrets and [database](backup.md).
+   `docker compose exec -T awaitok /awaitok backup --output /backups/before-upgrade.db`
+   requires an unused filename.
+2. Review release notes and compare Compose files. Change AWAITOK_IMAGE
+   in .env to a published tag such as ghcr.io/stehled/awaitok:0.1.0 once
+   available. Run `docker compose pull awaitok`. For offline upgrades
+   load the new archive separately and set its exact local image tag.
+3. Run validate with the new image, then
+   `docker compose up -d --no-build --wait awaitok`. Recreate any sidecar
+   sharing the old namespace. Review logs, probes and delivery history.
+4. On failure stop the service. Restore the matching configuration and
+   pre-upgrade snapshot in a clean data directory, pin the previous image
+   and reconcile executor receipts before resuming. Do not assume database
+   downgrades or safe replay of external effects.

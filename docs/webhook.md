@@ -1,0 +1,49 @@
+# AwaitOK executor protocol v1
+
+An approval covers one immutable revision. AwaitOK sends its exact UTF-8 JSON bytes in an HTTPS POST with Content-Type `application/json`. Plain HTTP is for loopback testing only. Allow room for the ML-DSA signature in your header limits. Bound the body to 1 MiB and set read deadlines.
+
+## Signed request
+
+The body is an object. Read [a complete example](../testdata/signatures/ed25519/vectors.json) by decoding the first case's `body` from standard base64. Preserve whitespace, escapes and member order until verification is complete.
+
+| Field | Meaning |
+| --- | --- |
+| action_id, revision | Canonical lowercase hyphenated UUID and positive integer |
+| type, contract_sha256 | Operation and lowercase hex SHA-256 of exact contract file bytes |
+| payload | Object to validate against the trusted contract |
+| connection_id, connection_label | Deployment-local Connection and display name |
+| external_account_id | Optional nonblank account identifier. Compare exactly when present. |
+| destination | Exact configured target URI, without query or fragment |
+| signature_profile, auth_mode, auth_header | Selected profile and authentication settings. Header name applies to API keys. No credential values. |
+| config_sha256 | Opaque fingerprint of the approved configuration |
+
+Use the [RFC 9530](https://www.rfc-editor.org/rfc/rfc9530) field value `sha-256=:BASE64:` for Content-Digest. BASE64 encodes the 32-byte SHA-256 of the entire body. Idempotency-Key concatenates action_id, a literal dot and revision in decimal without leading zeroes. Recompute both before accepting.
+
+Use [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421.html) with the following exact signature base template. Substitute the uppercase placeholders. Encode with LF between lines and no final LF. DIGEST includes the algorithm and delimiters.
+
+```text
+"@method": POST
+"@target-uri": URI
+"content-type": application/json
+"content-digest": DIGEST
+"idempotency-key": KEY
+"@signature-params": ("@method" "@target-uri" "content-type" "content-digest" "idempotency-key");created=C;expires=E;keyid="ID";alg="ALG"
+```
+
+C and E are integer Unix seconds. Require E = C + 60 and C ≤ current time < E independently for each signature. ID consists of 1–128 ASCII letters, digits, dots, underscores or hyphens. Pin ID, algorithm and raw public key out of band. Never fetch keys or negotiate from the message.
+
+| Trusted profile | sig1 | sig2 |
+| --- | --- | --- |
+| ml-dsa-44 (default) | ml-dsa-44 | absent |
+| ed25519 | ed25519 | absent |
+| hybrid | ml-dsa-44 | ed25519 |
+
+Sign the entire base separately per algorithm using its own parameters. ML-DSA-44 uses [httpsig-pq v1.0.1](https://c2sp.org/httpsig-pq@v1.0.1) with empty context, a 1312-byte public key and 2420-byte signature. Pure Ed25519 uses a 32-byte public key and 64-byte signature. AwaitOK private files contain a 32-byte ML-DSA seed or 64-byte Ed25519 seed plus public key. Receivers need only public keys.
+
+Signature-Input starts with `sig1=` followed by the exact parenthesized component list and parameters above. Signature starts with `sig1=:BASE64:` using standard padded base64 of the raw signature. For hybrid append comma and one space then the corresponding sig2 member in each field. Require distinct key IDs and independent keys. Reject missing, extra, repeated, out-of-order or invalid members. Require exactly one instance of each signed header and each signature field.
+
+Check the request method, host, path and query against trusted settings. Use the exact configured external URI for the signature base, even behind a TLS terminator. Ignore caller forwarding headers. Verify all signatures, body digest, destination and key agreement before authorizing the [account and effect](writing-executors.md).
+
+## Delivery
+
+Only 200 and 201 acknowledge responsibility. No response body is required. AwaitOK retries all other statuses and transport failures within its attempt and retention limits, without following redirects. Each retry signs the same bytes and key again under the approved profile. For example, if the receiver commits revision 2 and its 201 is lost, the retry carries the same UUID.2 and digest. Return 200 after finding the matching durable record. Exhaustion leaves the effect unknown.

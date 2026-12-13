@@ -1,0 +1,107 @@
+{{define "head"}}<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .}}{{.}}{{else}}Review{{end}} · AwaitOK</title>
+<style>
+body{max-width:42rem;margin:auto;padding:1rem;font:1rem/1.5 system-ui;color:#162739;background:#f4f7fa;overflow-wrap:anywhere}
+a{color:#145396}header{font-weight:bold;border-bottom:1px solid #ccd7e0;padding:.75rem 0}
+article,pre,dl{padding:1rem;margin:1rem 0;background:white;border-radius:.6rem}dt{font-weight:600}
+dd{margin:0 0 .75rem;white-space:pre-wrap}dd dl{margin:0;padding:0 0 0 .8rem;border-left:2px solid #ccd7e0}
+pre{white-space:pre-wrap}h1{font-size:1.55rem}
+form{display:flex;gap:.8rem;margin:1.5rem 0}button{padding:.8rem 1.4rem;border:1px solid #145396;border-radius:.5rem;font:inherit;color:#145396;background:white;cursor:pointer}button:first-of-type{background:#145396;color:white}
+
+details[open].editing ~ form{display:none}
+summary{cursor:pointer;font-weight:600;padding:.65rem 0}
+.editor{display:block;background:white;padding:1rem;border-radius:.6rem;margin-top:.5rem}
+textarea{display:block;width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #8799a9;border-radius:.4rem;font:inherit;margin:.25rem 0 1rem}
+.diff{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.5rem}
+.diff pre{margin:0;background:#fbeceb;border-left:3px solid #a93f39}
+.diff pre+pre{background:#e2f5ee;border-color:#227755}
+h2{font-size:1.15rem;margin-top:1.5rem}
+dialog{position:static;width:auto;margin:1.5rem 0;background:#fff;border:2px solid #145396;border-radius:.75rem;color:inherit}
+dialog h2{margin-top:0}form{flex-wrap:wrap}
+@media(max-width:30rem){button{flex:1;padding:.8rem}body{padding:.8rem}}
+header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;flex-wrap:wrap}
+nav a{padding:.35rem 0;text-underline-offset:.25rem}
+:focus-visible{outline:3px solid #985100;outline-offset:3px}
+article h2{margin:0 0 .4rem}article time,small{font-size:.9rem;color:#425870}
+.state{background:#e5eff9;color:#164676;padding:.15rem .65rem;border-radius:1rem;font-weight:600}
+.warning{border-left:.25rem solid #a95009;background:#fff3dd}
+article dl,article pre{margin:0;padding:.5rem 0}
+</style><header>AwaitOK<nav aria-label="Main"><a href="/">Inbox</a><a href="/history">History</a><a href="/delivery">Delivery</a></nav></header>{{end}}
+{{define "inbox"}}{{template "head" "Inbox"}}<main><h1>Inbox</h1>
+{{if .Demo}}<section class="warning"><strong>Disposable local demo</strong>
+<p>History includes an automatic approval and a policy rejection. Check Delivery for the signed webhook result.</p>
+<form method="post" action="/demo/sample"><button>Create sample proposal</button></form></section>{{end}}
+{{range .Items}}<article><a href="/actions/{{.ID}}">{{.Type}} · {{.ID}}</a><br>{{.Status}} · Revision {{.Revision}}<br>Due {{.Deadline}}</article>
+{{else}}No actions to review.{{end}}</main></html>{{end}}
+{{define "fields"}}<dl>{{range .}}<dt>{{.Label}}</dt><dd>{{if .Children}}{{template "fields" .Children}}{{else}}{{.Value}}{{end}}</dd>{{end}}</dl>{{end}}
+{{define "detail"}}{{template "head"}}<main>
+<h1>{{.Type}}</h1>{{.ID}}<br>{{.Status}} · Revision {{.Revision}}<br>Due {{.Deadline}}
+{{if .BlockedRule}}<p>Cannot evaluate prohibition {{.BlockedRule}}. Supply the missing information or reject this action. If correction is unavailable, submit a new proposal.</p>{{else if eq .Status "blocked"}}<p>The configuration changed. Submit a new proposal for review.</p>{{end}}
+{{if eq .Status "expired"}}<p>The approval deadline has passed. Submit a new proposal for review.</p>{{end}}
+<h2>Execution account</h2>
+<dl><dt>Account</dt><dd>{{.Envelope.ConnectionLabel}}</dd>
+<dt>Connection ID</dt><dd>{{.Envelope.ConnectionID}}</dd>
+{{if .Envelope.ExternalAccountID}}<dt>External account ID</dt><dd>{{.Envelope.ExternalAccountID}}</dd>{{end}}
+<dt>Destination</dt><dd>{{.Envelope.Destination}}</dd></dl>
+<h2>Payload</h2>{{if not .Envelope.Payload}}<p>Content unavailable (purged)</p>{{else}}{{template "fields" .Fields.Children}}
+<details><summary>Raw JSON</summary><pre>{{.Raw}}</pre></details>
+{{if gt .Revision 1}}<h2>Changes since revision 1</h2>
+{{range .Changes}}<h3>{{.Path}}</h3><div class="diff"><pre><b>Original</b>
+{{.Before}}</pre><pre><b>Current</b>
+{{.After}}</pre></div>{{else}}Identical to the original.{{end}}{{end}}
+{{end}}{{if .Editors}}<details class="editing"><summary>Edit payload</summary>
+<form class="editor" method="post" action="/actions/{{.ID}}/decision">
+{{template "version" .}}
+{{range .Editors}}<label>{{.Path}}{{if .JSON}} (JSON){{end}}<textarea rows="3" name="edit:{{.Path}}">
+{{.Value}}</textarea></label>{{end}}
+<p>Saving creates a pending revision. Review it before approving.</p>
+<button name="decision" value="edit">Save revision</button></form></details>{{end}}
+{{if .Confirmation}}
+<dialog open aria-labelledby="confirm-title">
+<h2 id="confirm-title">Approve revision {{.Revision}}?</h2>
+<p>This queues {{.Type}} for delivery using {{.Envelope.ConnectionLabel}} ({{.Envelope.ConnectionID}}).</p>
+<form method="post" action="/actions/{{.ID}}/decision">
+{{template "version" .}}
+<input type="hidden" name="confirmation" value="{{.Confirmation}}">
+<button name="decision" value="approve">Confirm approval</button>
+<button name="decision" value="cancel" autofocus>Cancel</button>
+</form></dialog>
+{{else if .CSRF}}<form method="post" action="/actions/{{.ID}}/decision">
+{{template "version" .}}
+{{if not .BlockedRule}}<button name="decision" value="{{if .RequireConfirmation}}confirm{{else}}approve{{end}}">Approve</button>{{end}}
+<button name="decision" value="reject">Reject</button></form>{{end}}
+</main></html>{{end}}
+{{define "version"}}<input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="hash" value="{{.Hash}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{end}}{{define "historyList"}}{{template "head" "History"}}<main><h1>History</h1>
+{{range .}}<article><div class="row"><a href="/history/{{.ID}}">{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br><small>{{.ID}}</small></a><span class="state">{{.Status}}</span></div></article>
+{{else}}No actions to show.{{end}}</main></html>{{end}}
+{{define "history"}}{{template "head" "Action history"}}<main><h1>Action history</h1>
+<p>{{.Type}} · {{.Connection}} · {{.Status}}<br>{{.ID}}</p>
+{{if .Purged}}<p>Content unavailable (purged)</p>{{end}}
+{{if .Delivery}}<p>Delivery · {{.Delivery}}</p>{{template "attempts" .}}{{end}}
+{{range .Events}}<article><h2>{{.Event}} · Revision {{.Revision}}</h2>
+<time>{{.Timestamp}}</time><p>{{if .Issuer}}{{.Subject}} · {{.Issuer}}{{else if .Subject}}Rule · {{.Subject}}{{else}}System{{end}}</p>
+<details><summary>Revision and fingerprints</summary>
+<dl><dt>Revision SHA-256</dt><dd><code>{{.Hash}}</code></dd>
+<dt>Contract SHA-256</dt><dd><code>{{.Contract}}</code></dd>
+<dt>Configuration SHA-256</dt><dd><code>{{.Config}}</code></dd></dl>
+{{if .Payload}}<pre>{{.Payload}}</pre>{{end}}</details></article>{{end}}</main></html>{{end}}
+{{define "retryList"}}{{template "head" "Delivery"}}<main><h1>Delivery</h1>
+{{range .}}<article><div class="row"><a href="/delivery/{{.ID}}">{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br><small>{{.ID}}</small></a><span class="state">{{.Delivery}}</span></div></article>
+{{else}}No deliveries to show.{{end}}</main></html>{{end}}
+{{define "attempts"}}<h2>Delivery attempts</h2>
+{{if eq .Delivery "delivered"}}<p>The executor acknowledged delivery. This does not confirm completion.</p>
+{{else}}<p>No acknowledgment yet. The executor may already have acted.</p>{{end}}
+{{range .Attempts}}<article class="row"><strong>{{.Outcome}}</strong><time>{{.Timestamp}}</time></article>
+{{else}}No attempts recorded.{{end}}{{end}}
+{{define "retry"}}{{template "head" "Delivery details"}}<main><h1>Delivery · {{.Delivery}}</h1>
+<p>{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br>{{.ID}}</p>
+{{if eq .Delivery "unknown"}}<p>Content unavailable (purged). Reconcile the unknown outcome before submitting a fresh proposal.</p>{{end}}
+{{if .Next}}<p>Next attempt scheduled for {{.Next}}</p>{{end}}
+{{if .Changed}}<article class="warning">Restore the approved configuration to resume. For a different target, reconcile the previous outcome first, then submit a new proposal for fresh human approval.</article>{{end}}
+{{template "attempts" .}}
+{{if .CSRF}}<p>Resuming starts a new retry cycle with the original content, destination and delivery key.</p>
+<form action="/delivery/{{.ID}}/retry" method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Resume delivery</button></form>{{end}}</main></html>{{end}}

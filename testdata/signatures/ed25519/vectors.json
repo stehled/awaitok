@@ -1,0 +1,75 @@
+{
+  "cases": [
+    {
+      "accept": true,
+      "body": "eyJhY3Rpb25faWQiOiJlMzQzZWNmYy1mOTZhLTQyODItOGU4Zi04NWJjZjY2YWY1MDQiLCJyZXZpc2lvbiI6MSwidHlwZSI6Im5vdGUuY3JlYXRlIiwic2lnbmF0dXJlX3Byb2ZpbGUiOiJlZDI1NTE5IiwiYXV0aF9tb2RlIjoic2lnbmF0dXJlIiwiY29ubmVjdGlvbl9sYWJlbCI6IlRlc3QiLCJjb25uZWN0aW9uX2lkIjoibG9jYWwiLCJleHRlcm5hbF9hY2NvdW50X2lkIjoidGVzdCIsImRlc3RpbmF0aW9uIjoiaHR0cDovLzEyNy4wLjAuMTo5MDAwL3dlYmhvb2siLCJwYXlsb2FkIjp7InRpdGxlIjoicHJvYmUiLCJjb250ZW50IjoidGVzdCJ9LCJjb250cmFjdF9zaGEyNTYiOiJlMTU3YmU1MzlkOGMxYWJiNWM5ZWZiYjc0NDU5Njc4MTNhMTUxYTcwNWMyZDRmZDQ2MGEzN2M0ZDMxM2YyZjc3IiwiY29uZmlnX3NoYTI1NiI6ImE2ZWM5MTY1YWRhMzUxZWIzNzUzNzg3ODNlOTk3NzdiNWE4OTA5NjViODdkZWVjMWJkNGE4OGQ4M2MzM2I2MTAifQ==",
+      "headers": {
+        "Content-Digest": "sha-256=:36TrwhOL+fWKLn6X1kZT+PTO2Tddb+1dJEez4HF0SHs=:",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "e343ecfc-f96a-4282-8e8f-85bcf66af504.1",
+        "Signature": "sig1=:zBuxYdCaBW+fu2tytoDT7tLR6/2ykGfXgHwYW/tNU6G0veWFASCHjY0NfL2FPHMk7rhBUT8uPpswHSgOkCD2Aw==:",
+        "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-type\" \"content-digest\" \"idempotency-key\");created=1800000000;expires=1800000060;keyid=\"test-ed\";alg=\"ed25519\""
+      },
+      "name": "valid",
+      "now": 1800000030
+    },
+    {
+      "accept": false,
+      "body": "eyJhY3Rpb25faWQiOiJlMzQzZWNmYy1mOTZhLTQyODItOGU4Zi04NWJjZjY2YWY1MDQiLCJyZXZpc2lvbiI6MSwidHlwZSI6Im5vdGUuY3JlYXRlIiwic2lnbmF0dXJlX3Byb2ZpbGUiOiJlZDI1NTE5IiwiYXV0aF9tb2RlIjoic2lnbmF0dXJlIiwiY29ubmVjdGlvbl9sYWJlbCI6IlRlc3QiLCJjb25uZWN0aW9uX2lkIjoibG9jYWwiLCJleHRlcm5hbF9hY2NvdW50X2lkIjoidGVzdCIsImRlc3RpbmF0aW9uIjoiaHR0cDovLzEyNy4wLjAuMTo5MDAwL3dlYmhvb2siLCJwYXlsb2FkIjp7InRpdGxlIjoiUHJvYmUiLCJjb250ZW50IjoidGVzdCJ9LCJjb250cmFjdF9zaGEyNTYiOiJlMTU3YmU1MzlkOGMxYWJiNWM5ZWZiYjc0NDU5Njc4MTNhMTUxYTcwNWMyZDRmZDQ2MGEzN2M0ZDMxM2YyZjc3IiwiY29uZmlnX3NoYTI1NiI6ImE2ZWM5MTY1YWRhMzUxZWIzNzUzNzg3ODNlOTk3NzdiNWE4OTA5NjViODdkZWVjMWJkNGE4OGQ4M2MzM2I2MTAifQ==",
+      "headers": {
+        "Content-Digest": "sha-256=:36TrwhOL+fWKLn6X1kZT+PTO2Tddb+1dJEez4HF0SHs=:",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "e343ecfc-f96a-4282-8e8f-85bcf66af504.1",
+        "Signature": "sig1=:zBuxYdCaBW+fu2tytoDT7tLR6/2ykGfXgHwYW/tNU6G0veWFASCHjY0NfL2FPHMk7rhBUT8uPpswHSgOkCD2Aw==:",
+        "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-type\" \"content-digest\" \"idempotency-key\");created=1800000000;expires=1800000060;keyid=\"test-ed\";alg=\"ed25519\""
+      },
+      "name": "altered",
+      "now": 1800000030
+    },
+    {
+      "accept": false,
+      "body": "eyJhY3Rpb25faWQiOiJlMzQzZWNmYy1mOTZhLTQyODItOGU4Zi04NWJjZjY2YWY1MDQiLCJyZXZpc2lvbiI6MSwidHlwZSI6Im5vdGUuY3JlYXRlIiwic2lnbmF0dXJlX3Byb2ZpbGUiOiJlZDI1NTE5IiwiYXV0aF9tb2RlIjoic2lnbmF0dXJlIiwiY29ubmVjdGlvbl9sYWJlbCI6IlRlc3QiLCJjb25uZWN0aW9uX2lkIjoibG9jYWwiLCJleHRlcm5hbF9hY2NvdW50X2lkIjoidGVzdCIsImRlc3RpbmF0aW9uIjoiaHR0cDovLzEyNy4wLjAuMTo5MDAwL3dlYmhvb2siLCJwYXlsb2FkIjp7InRpdGxlIjoicHJvYmUiLCJjb250ZW50IjoidGVzdCJ9LCJjb250cmFjdF9zaGEyNTYiOiJlMTU3YmU1MzlkOGMxYWJiNWM5ZWZiYjc0NDU5Njc4MTNhMTUxYTcwNWMyZDRmZDQ2MGEzN2M0ZDMxM2YyZjc3IiwiY29uZmlnX3NoYTI1NiI6ImE2ZWM5MTY1YWRhMzUxZWIzNzUzNzg3ODNlOTk3NzdiNWE4OTA5NjViODdkZWVjMWJkNGE4OGQ4M2MzM2I2MTAifQ==",
+      "headers": {
+        "Content-Digest": "sha-256=:36TrwhOL+fWKLn6X1kZT+PTO2Tddb+1dJEez4HF0SHs=:",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "e343ecfc-f96a-4282-8e8f-85bcf66af504.1",
+        "Signature": "sig1=:zBuxYdCaBW+fu2tytoDT7tLR6/2ykGfXgHwYW/tNU6G0veWFASCHjY0NfL2FPHMk7rhBUT8uPpswHSgOkCD2Aw==:",
+        "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-type\" \"content-digest\" \"idempotency-key\");created=1800000000;expires=1800000060;keyid=\"test-ed\";alg=\"ed25519\""
+      },
+      "name": "expired",
+      "now": 1800000060
+    },
+    {
+      "accept": false,
+      "body": "eyJhY3Rpb25faWQiOiJlMzQzZWNmYy1mOTZhLTQyODItOGU4Zi04NWJjZjY2YWY1MDQiLCJyZXZpc2lvbiI6MSwidHlwZSI6Im5vdGUuY3JlYXRlIiwic2lnbmF0dXJlX3Byb2ZpbGUiOiJlZDI1NTE5IiwiYXV0aF9tb2RlIjoic2lnbmF0dXJlIiwiY29ubmVjdGlvbl9sYWJlbCI6IlRlc3QiLCJjb25uZWN0aW9uX2lkIjoibG9jYWwiLCJleHRlcm5hbF9hY2NvdW50X2lkIjoidGVzdCIsImRlc3RpbmF0aW9uIjoiaHR0cDovLzEyNy4wLjAuMTo5MDAwL3dlYmhvb2siLCJwYXlsb2FkIjp7InRpdGxlIjoicHJvYmUiLCJjb250ZW50IjoidGVzdCJ9LCJjb250cmFjdF9zaGEyNTYiOiJlMTU3YmU1MzlkOGMxYWJiNWM5ZWZiYjc0NDU5Njc4MTNhMTUxYTcwNWMyZDRmZDQ2MGEzN2M0ZDMxM2YyZjc3IiwiY29uZmlnX3NoYTI1NiI6ImE2ZWM5MTY1YWRhMzUxZWIzNzUzNzg3ODNlOTk3NzdiNWE4OTA5NjViODdkZWVjMWJkNGE4OGQ4M2MzM2I2MTAifQ==",
+      "headers": {
+        "Content-Digest": "sha-256=:36TrwhOL+fWKLn6X1kZT+PTO2Tddb+1dJEez4HF0SHs=:",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "e343ecfc-f96a-4282-8e8f-85bcf66af504.1",
+        "Signature": "sig1=:56IeIL01aq9paYAv5vJ8vGKkywSKL7V1ZJaFA0ED8FRqi/JgMFqJX/ShPvg7b02JyXVlKjD1Be2G7SuOegwlBA==:",
+        "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-type\" \"content-digest\" \"idempotency-key\");created=1800000000;expires=1800000060;keyid=\"unknown\";alg=\"ed25519\""
+      },
+      "name": "unknown key",
+      "now": 1800000030
+    },
+    {
+      "accept": false,
+      "body": "eyJhY3Rpb25faWQiOiJlMzQzZWNmYy1mOTZhLTQyODItOGU4Zi04NWJjZjY2YWY1MDQiLCJyZXZpc2lvbiI6MSwidHlwZSI6Im5vdGUuY3JlYXRlIiwic2lnbmF0dXJlX3Byb2ZpbGUiOiJlZDI1NTE5IiwiYXV0aF9tb2RlIjoic2lnbmF0dXJlIiwiY29ubmVjdGlvbl9sYWJlbCI6IlRlc3QiLCJjb25uZWN0aW9uX2lkIjoibG9jYWwiLCJleHRlcm5hbF9hY2NvdW50X2lkIjoidGVzdCIsImRlc3RpbmF0aW9uIjoiaHR0cDovLzEyNy4wLjAuMTo5MDAwL3dlYmhvb2siLCJwYXlsb2FkIjp7InRpdGxlIjoicHJvYmUiLCJjb250ZW50IjoidGVzdCJ9LCJjb250cmFjdF9zaGEyNTYiOiJlMTU3YmU1MzlkOGMxYWJiNWM5ZWZiYjc0NDU5Njc4MTNhMTUxYTcwNWMyZDRmZDQ2MGEzN2M0ZDMxM2YyZjc3IiwiY29uZmlnX3NoYTI1NiI6ImE2ZWM5MTY1YWRhMzUxZWIzNzUzNzg3ODNlOTk3NzdiNWE4OTA5NjViODdkZWVjMWJkNGE4OGQ4M2MzM2I2MTAifQ==",
+      "headers": {
+        "Content-Digest": "sha-256=:36TrwhOL+fWKLn6X1kZT+PTO2Tddb+1dJEez4HF0SHs=:",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "e343ecfc-f96a-4282-8e8f-85bcf66af504.1",
+        "Signature": "sig1=:zRuxYdCaBW+fu2tytoDT7tLR6/2ykGfXgHwYW/tNU6G0veWFASCHjY0NfL2FPHMk7rhBUT8uPpswHSgOkCD2Aw==:",
+        "Signature-Input": "sig1=(\"@method\" \"@target-uri\" \"content-type\" \"content-digest\" \"idempotency-key\");created=1800000000;expires=1800000060;keyid=\"test-ed\";alg=\"ed25519\""
+      },
+      "name": "invalid signature",
+      "now": 1800000030
+    }
+  ],
+  "keys": {
+    "test-ed": "bu9F7A2EYjpEVjsihEGL1kr0ePqCCau9gp+PEcPwosQ="
+  },
+  "method": "POST",
+  "profile": "ed25519",
+  "target": "http://127.0.0.1:9000/webhook"
+}

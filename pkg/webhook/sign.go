@@ -1,0 +1,118 @@
+// Package webhook signs and authenticates AwaitOK executor requests offline.
+package webhook
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/mldsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const Hybrid = "hybrid"
+const Ed25519 = "ed25519"
+const MLDSA44 = "ml-dsa-44"
+const components = `("@method" "@target-uri" "content-type" "content-digest" "idempotency-key")`
+
+var keyName = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,128}$`)
+
+func digest(body []byte) string {
+	hash := sha256.Sum256(body)
+	return "sha-256=:" + base64.StdEncoding.EncodeToString(hash[:]) + ":"
+}
+
+func signatureBase(target, hash, key, params string) []byte {
+	return fmt.Appendf(nil, `"@method": POST
+"@target-uri": %s
+"content-type": application/json
+"content-digest": %s
+"idempotency-key": %s
+"@signature-params": %s`, target, hash, key, params)
+}
+
+// NewRequest signs the exact approved bytes for one delivery attempt.
+// Use a client with redirects disabled.
+func NewRequest(ctx context.Context, target, key string, body []byte, keyID string, private *mldsa.PrivateKey, now time.Time) (*http.Request, error) {
+	return (Signer{Profile: MLDSA44, MLDSAKeyID: keyID, MLDSAKey: private}).NewRequest(ctx, target, key, body, now)
+}
+
+type Signer struct {
+	Profile      string
+	MLDSAKeyID   string
+	MLDSAKey     *mldsa.PrivateKey
+	Ed25519KeyID string
+	Ed25519Key   ed25519.PrivateKey
+}
+
+func algorithms(profile string) []string {
+	switch profile {
+	case MLDSA44, Ed25519:
+		return []string{profile}
+	case Hybrid:
+		return []string{MLDSA44, Ed25519}
+	default:
+		return nil
+	}
+}
+
+func (s Signer) Validate() error {
+	if algorithms(s.Profile) == nil {
+		return errors.New("unsupported signature profile")
+	}
+	if s.Profile != Ed25519 && (s.MLDSAKey == nil || s.MLDSAKey.PublicKey().Parameters() != mldsa.MLDSA44() || !keyName.MatchString(s.MLDSAKeyID)) {
+		return errors.New("invalid ML-DSA-44 signing key or ID")
+	}
+	if s.Profile != MLDSA44 && (len(s.Ed25519Key) != ed25519.PrivateKeySize || !keyName.MatchString(s.Ed25519KeyID) || !bytes.Equal(ed25519.NewKeyFromSeed(s.Ed25519Key.Seed()), s.Ed25519Key)) {
+		return errors.New("invalid Ed25519 signing key or ID")
+	}
+	if s.Profile == Hybrid && (s.MLDSAKeyID == s.Ed25519KeyID || bytes.Equal(s.MLDSAKey.Bytes(), s.Ed25519Key.Seed())) {
+		return errors.New("hybrid keys require distinct seeds and IDs")
+	}
+	return nil
+}
+
+// NewRequest signs the approved bytes under the configured profile.
+func (s Signer) NewRequest(ctx context.Context, target, key string, body []byte, now time.Time) (*http.Request, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	hash := digest(body)
+	var inputs, sigs []string
+	for i, alg := range algorithms(s.Profile) {
+		label := fmt.Sprintf("sig%d=", i+1)
+		keyID := s.MLDSAKeyID
+		if alg == Ed25519 {
+			keyID = s.Ed25519KeyID
+		}
+		params := fmt.Sprintf(`%s;created=%d;expires=%d;keyid="%s";alg="%s"`, components, now.Unix(), now.Unix()+60, keyID, alg)
+		base := signatureBase(target, hash, key, params)
+		var sig []byte
+		if alg == Ed25519 {
+			sig = ed25519.Sign(s.Ed25519Key, base)
+		} else {
+			sig, err = s.MLDSAKey.Sign(nil, base, nil)
+		}
+		if err != nil {
+			return nil, err
+		}
+		inputs = append(inputs, label+params)
+		sigs = append(sigs, label+":"+base64.StdEncoding.EncodeToString(sig)+":")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Digest", hash)
+	req.Header.Set("Idempotency-Key", key)
+	req.Header.Set("Signature-Input", strings.Join(inputs, ", "))
+	req.Header.Set("Signature", strings.Join(sigs, ", "))
+	return req, nil
+}

@@ -1,0 +1,52 @@
+x-base: &base
+  image: ${AWAITOK_IMAGE:-awaitok:local}
+  user: "${AWAITOK_UID:-65532}:${AWAITOK_GID:-65532}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  awaitok:
+    <<: *base
+    build:
+      context: .
+      args:
+        VERSION: ${AWAITOK_VERSION:-dev}
+    command: ["serve", "/install/config/deployment.json"]
+    stop_grace_period: 30s
+    environment:
+      AWAITOK_DATA_DIR: /install/data
+    healthcheck:
+      test: ["CMD", "/awaitok", "healthcheck", "/install/config/deployment.json"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    volumes:
+      - ${AWAITOK_HOME:-./runtime}/config:/install/config:ro
+      - ${AWAITOK_HOME:-./runtime}/secrets:/install/secrets:ro
+      - ${AWAITOK_HOME:-./runtime}/data:/install/data
+      - ${AWAITOK_HOME:-./runtime}/backups:/backups
+
+  setup:
+    <<: *base
+    profiles: [setup]
+    network_mode: none
+    working_dir: /install
+    command: ["setup", "--non-interactive"]
+    volumes:
+      - ${AWAITOK_HOME:-./runtime}:/install
+
+  demo:
+    <<: *base
+    profiles: [demo]
+    command: ["demo", "--container"]
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    networks: [sandbox]
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+
+networks:
+  sandbox: {}

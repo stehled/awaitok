@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: awaitok
+data:
+  deployment.json: |
+    {
+      "version": 1,
+      "signing_key_file": "/install/secrets/awaitok-ml-dsa-44",
+      "roles": {
+        "operator": [
+          {
+            "issuer": "https://your-team.cloudflareaccess.com",
+            "subject": "demo"
+          }
+        ]
+      },
+      "access": {
+        "issuer": "https://your-team.cloudflareaccess.com",
+        "keys": {},
+        "mcp": {
+          "host": "mcp.example.org",
+          "listen": "127.0.0.1:8080",
+          "audience": "replace-mcp-aud"
+        },
+        "ui": {
+          "host": "ui.example.org",
+          "listen": "127.0.0.1:8081",
+          "audience": "replace-ui-aud"
+        }
+      },
+      "connections": {
+        "local": {
+          "label": "Local notes",
+          "destination": "http://127.0.0.1:8090/notes",
+          "auth": {
+            "mode": "signature"
+          },
+          "grants": {
+            "use": [
+              "operator"
+            ],
+            "approve": [
+              "operator"
+            ],
+            "history": [
+              "operator"
+            ],
+            "retry": [
+              "operator"
+            ]
+          }
+        }
+      },
+      "actions": [
+        {
+          "type": "note.create",
+          "contract": "actions.d/note.create.json",
+          "sha256": "e157be539d8c1abb5c9efbb7445967813a151a705c2d4fd460a37c4d313f2f77",
+          "connections": [
+            "local"
+          ],
+          "grants": {
+            "propose": [
+              "operator"
+            ],
+            "approve": [
+              "operator"
+            ],
+            "history": [
+              "operator"
+            ],
+            "retry": [
+              "operator"
+            ]
+          },
+          "edit_paths": [
+            "/title",
+            "/content"
+          ],
+          "approval_ttl_seconds": 3600,
+          "max_attempts": 3,
+          "initial_backoff_seconds": 2,
+          "max_backoff_seconds": 60,
+          "timeout_seconds": 10,
+          "rules": []
+        }
+      ],
+      "management": {
+        "listen": "0.0.0.0:8082",
+        "metrics": false
+      }
+    }
+  note.create.json: |
+    {
+      "version": 1,
+      "type": "note.create",
+      "description": "Create a local note.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    }

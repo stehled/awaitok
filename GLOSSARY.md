@@ -1,0 +1,53 @@
+# AwaitOK
+
+AwaitOK lets people review actions proposed on their behalf before an executor may carry them out.
+
+## Language
+
+**Proposer**:
+The person on whose behalf an agent submits an **Action**.
+_Avoid_: Agent identity
+
+**Approver**:
+A person authorized to review and decide on an **Action**.
+
+**Action type**:
+A kind of operation defined by a versioned description and the data it accepts.
+
+**Action**:
+One proposed operation of a particular **Action type**, retaining its identity across edits.
+
+**Revision**:
+An immutable version of an **Action** containing the exact data presented for a decision.
+_Avoid_: Schema version
+
+**Approval**:
+Permission to carry out one specific **Revision**.
+
+**Executor**:
+The recipient responsible for carrying out an approved **Revision** and recognizing repeat deliveries.
+
+**Proposal request ID**:
+An optional identifier chosen by the caller to recognize retries of the original proposal by the same **Proposer** for the same **Action type**. It survives later edits to the **Action**.
+_Avoid_: Action ID, delivery key
+
+**Approval deadline**:
+The last boundary for deciding on an **Action**. All its **Revisions** share the same deadline.
+
+**Delivery acknowledgment**:
+Confirmation from the **Executor** that it has accepted responsibility for an approved **Revision**. It does not establish that an external effect has completed.
+
+**Action contract**:
+The integration author's versioned description of an **Action type** and the data it accepts.
+
+**Approval policy**:
+The operator's rules for who may approve an **Action** and when a **Revision** requires manual review, qualifies for automatic **Approval** or must be rejected.
+
+**Blocked action**:
+An **Action** that cannot receive **Approval** because a prohibition cannot be evaluated or the applicable **Action contract** or **Approval policy** has changed.
+
+**Connection**:
+A named authorization to use one **Execution account** for one or more **Action types**. A **Connection** may be personal or shared, and every **Action** selects exactly one.
+
+**Execution account**:
+The account under which an **Executor** performs an approved **Action**. It may belong to a person or organization distinct from the **Proposer** and **Approver**.

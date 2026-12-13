@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AwaitOK notification v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event", "action_id", "type", "review_url", "expires_at"],
+  "properties": {
+    "event": {
+      "enum": ["action.pending", "action.blocked", "action.approved", "action.rejected",
+               "action.expired", "delivery.delivered", "delivery.exhausted", "delivery.suspended"]
+    },
+    "action_id": {"type": "string", "format": "uuid"},
+    "type": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$", "maxLength": 120},
+    "review_url": {"type": "string", "format": "uri", "pattern": "^https://[^/?#]+/actions/[^/?#]+$"},
+    "expires_at": {"type": "string", "format": "date-time"}
+  }
+}
