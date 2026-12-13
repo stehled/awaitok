@@ -1,9 +1,10 @@
 # AwaitOK
 
-AwaitOK lets an agent propose an action over MCP. A person reviews the exact
-payload and execution account in a separate web UI. Approval queues a signed
-webhook for an external executor. The executor owns the effect and must
-recognize repeat deliveries. [MIT license](LICENSE).
+**One versioned action contract, from MCP proposal to webhook execution.**
+
+Define each action in a JSON Schema contract. AwaitOK exposes that schema to the agent over MCP and validates both the proposal and any edits made during review. A person approves the exact payload and execution account. AwaitOK then sends the approved revision and contract hash to your executor in a signed webhook. The agent can go offline as soon as it submits the proposal.
+
+[Example contract](examples/config/note.create.json) · [Executor protocol](docs/webhook.md) · [MIT license](LICENSE)
 
 ![An agent proposes a note, a person approves one revision, and the executor records the signed delivery.](docs/assets/flow.svg)
 
