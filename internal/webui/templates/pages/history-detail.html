@@ -1,0 +1,29 @@
+{{define "page.history-detail"}}
+{{template "layout.header" "Action history"}}
+<main>
+  <h1>Action history</h1>
+  <p>{{.Type}} · {{.Connection}} · {{.Status}}<br>{{.ID}}</p>
+  {{if .Purged}}<p>Content unavailable (purged)</p>{{end}}
+  {{if .Delivery}}
+    <p>Delivery · {{.Delivery}}</p>
+    {{template "component.attempts" .}}
+  {{end}}
+  {{range .Events}}
+    <article>
+      <h2>{{.Event}} · Revision {{.Revision}}</h2>
+      <time>{{.Timestamp}}</time>
+      <p>{{if .Issuer}}{{.Subject}} · {{.Issuer}}{{else if .Subject}}Rule · {{.Subject}}{{else}}System{{end}}</p>
+      <details>
+        <summary>Revision and fingerprints</summary>
+        <dl>
+          <dt>Revision SHA-256</dt><dd><code>{{.Hash}}</code></dd>
+          <dt>Contract SHA-256</dt><dd><code>{{.Contract}}</code></dd>
+          <dt>Configuration SHA-256</dt><dd><code>{{.Config}}</code></dd>
+        </dl>
+        {{if .Payload}}<pre>{{.Payload}}</pre>{{end}}
+      </details>
+    </article>
+  {{end}}
+</main>
+{{template "layout.footer"}}
+{{end}}

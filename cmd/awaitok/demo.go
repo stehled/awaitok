@@ -102,7 +102,11 @@ func demo(container bool) error {
 	api := mcpRouter()
 	api.Handle("/mcp", proposal.Handler(d, store, nil, verify))
 	web := http.NewServeMux()
-	web.Handle("/", proposal.Review(d, store, verify))
+	review, err := proposal.Review(d, store, verify)
+	if err != nil {
+		return err
+	}
+	web.Handle("/", review)
 	web.HandleFunc("POST /demo/sample", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != d.Access.ReviewOrigin() {
 			http.Error(w, "forbidden", 403)

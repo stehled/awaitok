@@ -1,0 +1,11 @@
+{{define "component.confirmation"}}
+<dialog open aria-labelledby="confirm-title">
+<h2 id="confirm-title">Approve revision {{.Revision}}?</h2>
+<p>This queues {{.Type}} for delivery using {{.Account.ConnectionLabel}} ({{.Account.ConnectionID}}).</p>
+<form method="post" action="/actions/{{.ID}}/decision">
+{{template "component.version" .}}
+<input type="hidden" name="confirmation" value="{{.Confirmation}}">
+<button name="decision" value="approve">Confirm approval</button>
+<button name="decision" value="cancel" autofocus>Cancel</button>
+</form></dialog>
+{{end}}

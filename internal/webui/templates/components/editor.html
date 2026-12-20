@@ -1,0 +1,14 @@
+{{define "component.editor"}}
+<details class="editing">
+  <summary>Edit payload</summary>
+  <form class="editor" method="post" action="/actions/{{.ID}}/decision">
+    {{template "component.version" .}}
+    {{range .Editors}}
+      <label>{{.Path}}{{if .JSON}} (JSON){{end}}<textarea rows="3" name="edit:{{.Path}}">
+{{.Value}}</textarea></label>
+    {{end}}
+    <p>Saving creates a pending revision. Review it before approving.</p>
+    <button name="decision" value="edit">Save revision</button>
+  </form>
+</details>
+{{end}}

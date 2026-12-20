@@ -21,7 +21,9 @@ follow the [JWT gateway guide](gateway.md) instead of the Cloudflare steps.
    `http://127.0.0.1:8081`. Deny unmatched routes. Preserve the public Host,
    HTTPS Origin and Access assertion. Do not cache personalized responses,
    publish origin ports or buffer MCP streams. Clients use HTTPS and
-   the MCP path is `/mcp`.
+   the MCP path is `/mcp`. Forward `/assets/` on the review host with the
+   UI assertion. Only static styles with content hashes in their URLs use
+   long-lived caching. See [review UI assets](../internal/webui/README.md).
 3. Set access.issuer to the exact team issuer. Fill each channel's host
    (without scheme), listen (loopback IP and port) and audience. Obtain the
    team's RSA signing keys through a trusted channel. Map each kid in

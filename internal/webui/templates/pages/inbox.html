@@ -1,0 +1,16 @@
+{{define "page.inbox"}}
+{{template "layout.header" "Inbox"}}
+<main>
+<h1>Inbox</h1>
+{{if .Demo}}<section class="warning"><strong>Disposable local demo</strong>
+<p>History includes an automatic approval and a policy rejection. Check Delivery for the signed webhook result.</p>
+<form method="post" action="/demo/sample"><button>Create sample proposal</button></form></section>{{end}}
+{{range .Items}}
+<article>
+  <a href="/actions/{{.ID}}">{{.Type}} · {{.ID}}</a><br>
+  {{.Status}} · Revision {{.Revision}}<br>Due {{.Deadline}}
+</article>
+{{else}}No actions to review.{{end}}
+</main>
+{{template "layout.footer"}}
+{{end}}

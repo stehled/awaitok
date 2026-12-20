@@ -1,0 +1,10 @@
+{{define "component.payload"}}
+<h2>Payload</h2>
+{{if .Raw}}
+  {{template "component.fields" .Fields.Children}}
+  <details><summary>Raw JSON</summary><pre>{{.Raw}}</pre></details>
+  {{if gt .Revision 1}}{{template "component.diff" .}}{{end}}
+{{else}}
+  <p>Content unavailable (purged)</p>
+{{end}}
+{{end}}

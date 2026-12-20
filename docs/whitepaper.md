@@ -120,7 +120,7 @@ The built-in HTML template supplies the layout and decision controls. The editor
 
 On save, the server rejects unlisted edits and validates the full result against the same payload schema used for MCP. The reviewer can compare changed paths with revision 1 before approving. A field title is presentation metadata, so operators should review label changes just as carefully as validation changes.
 
-See the [field renderer](https://github.com/stehled/awaitok/blob/main/internal/proposal/review.go), [HTML template](https://github.com/stehled/awaitok/blob/main/internal/proposal/review.html) and [edit validation](https://github.com/stehled/awaitok/blob/main/internal/proposal/revisions.go).
+See the [field renderer](https://github.com/stehled/awaitok/blob/main/internal/webui/fields.go), [HTML template](https://github.com/stehled/awaitok/blob/main/internal/webui/templates/pages/action.html) and [edit validation](https://github.com/stehled/awaitok/blob/main/internal/proposal/revisions.go).
 
 ## 3. What a reviewer approves
 

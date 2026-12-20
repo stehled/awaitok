@@ -1,0 +1,17 @@
+{{define "page.history"}}
+{{template "layout.header" "History"}}
+<main>
+  <h1>History</h1>
+  {{range .}}
+    <article>
+      <div class="row">
+        <a href="/history/{{.ID}}">{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br><small>{{.ID}}</small></a>
+        <span class="state">{{.Status}}</span>
+      </div>
+    </article>
+  {{else}}
+    No actions to show.
+  {{end}}
+</main>
+{{template "layout.footer"}}
+{{end}}

@@ -1,0 +1,17 @@
+{{define "page.deliveries"}}
+{{template "layout.header" "Delivery"}}
+<main>
+  <h1>Delivery</h1>
+  {{range .}}
+    <article>
+      <div class="row">
+        <a href="/delivery/{{.ID}}">{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br><small>{{.ID}}</small></a>
+        <span class="state">{{.Delivery}}</span>
+      </div>
+    </article>
+  {{else}}
+    No deliveries to show.
+  {{end}}
+</main>
+{{template "layout.footer"}}
+{{end}}
