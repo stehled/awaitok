@@ -3,6 +3,7 @@ package proposal
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -54,13 +55,18 @@ func parseArguments(raw json.RawMessage) (any, string, string, []fieldError) {
 }
 
 func collect(err *jsonschema.ValidationError, fields *[]fieldError) {
+	collectAt(err, fields, "/payload")
+}
+
+// UI control names are relative to the payload. MCP paths include /payload.
+func collectAt(err *jsonschema.ValidationError, fields *[]fieldError, prefix string) {
 	if len(err.Causes) > 0 {
 		for _, child := range err.Causes {
-			collect(child, fields)
+			collectAt(child, fields, prefix)
 		}
 		return
 	}
-	path := "/payload"
+	path := prefix
 	for _, key := range err.InstanceLocation {
 		path += "/" + escape.Replace(key)
 	}
@@ -74,6 +80,18 @@ func collect(err *jsonschema.ValidationError, fields *[]fieldError) {
 			*fields = append(*fields, fieldError{path + "/" + escape.Replace(name), "unknown field"})
 		}
 	default:
-		*fields = append(*fields, fieldError{path, err.BasicOutput().Error.String()})
+		reason := err.BasicOutput().Error.String()
+		if prefix == "" {
+			switch k := err.ErrorKind.(type) {
+			case *kind.MinLength:
+				reason = fmt.Sprintf("Enter at least %d characters.", k.Want)
+				if k.Want == 1 {
+					reason = "Enter a value."
+				}
+			case *kind.MaxLength:
+				reason = fmt.Sprintf("Use at most %d characters.", k.Want)
+			}
+		}
+		*fields = append(*fields, fieldError{path, reason})
 	}
 }

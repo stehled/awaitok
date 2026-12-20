@@ -1,16 +1,26 @@
 {{define "page.inbox"}}
 {{template "layout.header" "Inbox"}}
-<main>
-<h1>Inbox</h1>
-{{if .Demo}}<section class="warning"><strong>Disposable local demo</strong>
-<p>History includes an automatic approval and a policy rejection. Check Delivery for the signed webhook result.</p>
-<form method="post" action="/demo/sample"><button>Create sample proposal</button></form></section>{{end}}
-{{range .Items}}
-<article>
-  <a href="/actions/{{.ID}}">{{.Type}} · {{.ID}}</a><br>
-  {{.Status}} · Revision {{.Revision}}<br>Due {{.Deadline}}
-</article>
-{{else}}No actions to review.{{end}}
+<main id="content" data-inbox="{{.Fingerprint}}">
+  <h1 class="inbox-title">Inbox <span class="count">{{.Total}}</span></h1>
+  {{template "component.filters" .}}
+  {{if not .Items}}<p class="panel">{{if .Filtered}}No matching actions.{{else}}You're all caught up.{{end}}</p>{{end}}
+  {{if .Items}}<div class="row heading"><h2>Needs review</h2><small>Earliest deadline first</small></div>{{end}}
+  {{range .Items}}
+    <a class="entry" href="/actions/{{.ID}}">
+      <span class="identity"><strong>{{.Type}}</strong><span>By <bdi title="{{.Issuer}}">{{.Proposer}}</bdi></span><span>{{.AccountID}} · Revision {{.Revision}} · #{{printf "%.8s" .ID}}</span></span>
+      <span class="state" data-state="{{.Status}}">{{.Status}}</span>
+      <span class="due">{{template "icon" "clock"}}<time data-countdown="Due" datetime="{{.Deadline}}">Due {{.Due}}</time></span>
+      {{template "icon" "next"}}
+    </a>
+  {{end}}
+  {{template "component.pagination" .}}
+  {{if .Demo}}
+    <section class="demo row">
+      <div><strong>Disposable local demo</strong>
+      <p>See automatic decisions in <a href="/history">History</a> and webhook results in <a href="/delivery">Delivery</a>.</p></div>
+      <form method="post" action="/demo/sample"><button class="secondary">{{template "icon" "plus"}}Create sample proposal</button></form>
+    </section>
+  {{end}}
 </main>
 {{template "layout.footer"}}
 {{end}}

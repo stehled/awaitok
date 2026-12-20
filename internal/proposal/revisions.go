@@ -8,7 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/url"
-
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -45,7 +45,15 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 		return err
 	}
 	payload := data.(map[string]any)
-	page.Fields = webui.Describe("", a.Validator, payload)
+	if a.SHA256 == v.Envelope.ContractSHA256 {
+		page.Fields = webui.Describe("", a.Validator, payload)
+		page.Title = a.Validator.Title
+		if page.Title == "" {
+			page.Title = a.Definition.Description
+		}
+	} else {
+		page.Fields = webui.Describe("", nil, payload)
+	}
 	var raw bytes.Buffer
 	json.Indent(&raw, v.Envelope.Payload, "", "  ")
 	page.Raw = raw.String()
@@ -69,6 +77,7 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 			}
 		}
 	}
+	page.Fields.MarkChanges(page.Changes)
 	if page.CSRF != "" {
 		for _, path := range a.EditPaths {
 			value, ok, set := catalog.FieldAt(payload, path)
@@ -84,6 +93,31 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 		}
 	}
 	return nil
+}
+
+// On a failed edit, only restore controls the server granted for this revision.
+func restoreEdit(page *webui.Action, form url.Values, fields []fieldError) {
+	page.Invalid = true
+	controls := make(map[string]*webui.Editor)
+	for i := range page.Editors {
+		e := &page.Editors[i]
+		controls[e.Path] = e
+		if values := form["edit:"+e.Path]; len(values) == 1 && utf8.ValidString(values[0]) {
+			e.Value = values[0]
+			if len(e.Options) > 0 && !slices.Contains(e.Options, e.Value) {
+				e.Options = append(e.Options, e.Value)
+			}
+		}
+	}
+	for _, field := range fields {
+		if e := controls[field.Pointer]; e != nil {
+			if e.Error == "" {
+				e.Error = field.Reason
+			}
+		} else {
+			page.Errors = append(page.Errors, strings.TrimSpace(field.Pointer+" "+field.Reason))
+		}
+	}
 }
 
 func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a catalog.Action, roles []string, form url.Values) ([]fieldError, error) {
@@ -130,7 +164,7 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 	}
 	if err := a.Validator.Validate(payload); err != nil {
 		var fields []fieldError
-		collect(err.(*jsonschema.ValidationError), &fields)
+		collectAt(err.(*jsonschema.ValidationError), &fields, "")
 		return fields, nil
 	}
 	if rule := a.Prohibition(v.Proposer, roles, payload); rule != "" {

@@ -2,9 +2,9 @@ package webui
 
 import "time"
 
-type Inbox struct {
-	Items []Item
-	Demo  bool
+type Entry struct {
+	Item
+	AccountID, Proposer, Issuer string
 }
 
 type Account struct{ ConnectionLabel, ConnectionID, ExternalAccountID, Destination string }
@@ -14,6 +14,9 @@ type Action struct {
 	Account                               Account
 	Hash, BlockedRule, CSRF, Confirmation string
 	RequireConfirmation                   bool
+	Title, Proposer, Issuer               string
+	Invalid                               bool
+	Errors                                []string
 	Fields                                Field
 	Raw                                   string
 	Editors                               []Editor
@@ -27,8 +30,11 @@ type Item struct {
 
 func (i Item) Deadline() string { return time.UnixMilli(i.Expires).UTC().Format(time.RFC3339) }
 
+func (i Item) Due() string { return time.UnixMilli(i.Expires).UTC().Format("2 Jan 2006, 15:04:05 UTC") }
+
 type Editor struct {
 	Path, Value, InputMode string
+	Label, Hint, Error     string
 	JSON                   bool
 	Options                []string
 }

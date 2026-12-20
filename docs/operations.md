@@ -22,7 +22,7 @@ follow the [JWT gateway guide](gateway.md) instead of the Cloudflare steps.
    HTTPS Origin and Access assertion. Do not cache personalized responses,
    publish origin ports or buffer MCP streams. Clients use HTTPS and
    the MCP path is `/mcp`. Forward `/assets/` on the review host with the
-   UI assertion. Only static styles with content hashes in their URLs use
+   UI assertion. Only static files with content hashes in their URLs use
    long-lived caching. See [review UI assets](../internal/webui/README.md).
 3. Set access.issuer to the exact team issuer. Fill each channel's host
    (without scheme), listen (loopback IP and port) and audience. Obtain the

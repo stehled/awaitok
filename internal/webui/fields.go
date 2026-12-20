@@ -11,13 +11,21 @@ import (
 )
 
 type Field struct {
-	Label, Value string
-	Children     []Field
+	Label, Value, Hint, Path, Key string
+	Changed                       bool
+	Children                      []Field
 }
 
 func Describe(key string, schema *jsonschema.Schema, value any) Field {
-	f := Field{}
+	return describe(key, "", schema, value)
+}
+
+func describe(key, path string, schema *jsonschema.Schema, value any) Field {
+	f := Field{Path: path, Key: key}
 	for schema != nil {
+		if f.Hint == "" {
+			f.Hint = schema.Description
+		}
 		if f.Label == "" {
 			f.Label = schema.Title
 		}
@@ -35,11 +43,11 @@ func Describe(key string, schema *jsonschema.Schema, value any) Field {
 	switch v := value.(type) {
 	case map[string]any:
 		for _, name := range slices.Sorted(maps.Keys(v)) {
-			f.Children = append(f.Children, Describe(name, schema.Properties[name], v[name]))
+			f.Children = append(f.Children, describe(name, path+"/"+pointerEscape.Replace(name), schema.Properties[name], v[name]))
 		}
 	case []any:
 		for i, child := range v {
-			f.Children = append(f.Children, Describe(strconv.Itoa(i+1), schema.Items2020, child))
+			f.Children = append(f.Children, describe("Item "+strconv.Itoa(i+1), path+"/"+strconv.Itoa(i), schema.Items2020, child))
 		}
 	case string:
 		f.Value = v
@@ -52,10 +60,30 @@ func Describe(key string, schema *jsonschema.Schema, value any) Field {
 	return f
 }
 
+var pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
+
+func (f *Field) MarkChanges(changes []Change) {
+	paths := make(map[string]bool, len(changes))
+	for _, change := range changes {
+		paths[change.Path] = true
+	}
+	var visit func(*Field)
+	visit = func(field *Field) {
+		field.Changed = paths[field.Path]
+		for i := range field.Children {
+			visit(&field.Children[i])
+		}
+	}
+	visit(f)
+}
+
 // NewEditor chooses presentation only. The stored value determines whether
 // saveEdit expects plain text or a JSON scalar, even for optional properties.
 func NewEditor(path string, schema *jsonschema.Schema, text string, plain bool) Editor {
 	e := Editor{Path: path, Value: text, JSON: !plain}
+	if schema != nil {
+		e.Label, e.Hint = schema.Title, schema.Description
+	}
 	if schema == nil || schema.Types == nil || (!plain && (text == "" || text == "null")) {
 		return e
 	}

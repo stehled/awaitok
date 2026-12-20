@@ -1,10 +1,12 @@
 {{define "component.navigation"}}
-<header>
-  AwaitOK
+<a class="skip" href="#content">Skip to content</a>
+<header><div class="bar">
+  <a class="brand" href="/" aria-label="AwaitOK home">AwaitOK
+  </a>
   <nav aria-label="Main">
-    <a href="/">Inbox</a>
-    <a href="/history">History</a>
-    <a href="/delivery">Delivery</a>
+    <a href="/" {{if or (eq . "Inbox") (eq . "Review")}}aria-current="page"{{end}}>{{template "icon" "inbox"}}Inbox</a>
+    <a href="/history" {{if or (eq . "History") (eq . "Action history")}}aria-current="page"{{end}}>{{template "icon" "history"}}History</a>
+    <a href="/delivery" {{if or (eq . "Delivery") (eq . "Delivery details")}}aria-current="page"{{end}}>{{template "icon" "send"}}Delivery</a>
   </nav>
-</header>
+</div></header>
 {{end}}

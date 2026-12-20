@@ -1,12 +1,13 @@
 {{define "page.delivery-detail"}}
 {{template "layout.header" "Delivery details"}}
-<main>
+<main id="content">
+  <a class="back" href="/delivery">{{template "icon" "back"}}Delivery</a>
   <h1>Delivery · {{.Delivery}}</h1>
-  <p>{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br>{{.ID}}</p>
+  <p>{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br><code data-copy>{{.ID}}</code></p>
   {{if eq .Delivery "unknown"}}
     <p>Content unavailable (purged). Reconcile the unknown outcome before submitting a fresh proposal.</p>
   {{end}}
-  {{if .Next}}<p>Next attempt scheduled for {{.Next}}</p>{{end}}
+  {{if .Next}}<p><time data-countdown="Retry" datetime="{{.Next}}">Next attempt scheduled for {{.Next}}</time></p>{{end}}
   {{if .Changed}}
     <article class="warning">Restore the approved configuration to resume. For a different target, reconcile the previous outcome first, then submit a new proposal for fresh human approval.</article>
   {{end}}

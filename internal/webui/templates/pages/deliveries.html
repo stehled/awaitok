@@ -1,17 +1,21 @@
 {{define "page.deliveries"}}
 {{template "layout.header" "Delivery"}}
-<main>
+<main id="content">
   <h1>Delivery</h1>
-  {{range .}}
-    <article>
-      <div class="row">
-        <a href="/delivery/{{.ID}}">{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br><small>{{.ID}}</small></a>
-        <span class="state">{{.Delivery}}</span>
-      </div>
-    </article>
+  <p class="lead">Track webhook attempts and acknowledgments.</p>
+  {{template "component.filters" .}}
+  {{range .Items}}
+    <a class="entry log" href="/delivery/{{.ID}}">
+      <span class="tile">{{template "icon" "send"}}</span>
+      <span class="identity"><strong>{{.Type}}</strong><span>{{.AccountID}} · Revision {{.Revision}}</span></span>
+      <span class="state" data-state="{{.Status}}">{{.Status}}</span>
+      <small>{{.ID}}</small>
+      {{template "icon" "next"}}
+    </a>
   {{else}}
-    No deliveries to show.
+    <p class="panel">No deliveries to show.</p>
   {{end}}
+  {{template "component.pagination" .}}
 </main>
 {{template "layout.footer"}}
 {{end}}

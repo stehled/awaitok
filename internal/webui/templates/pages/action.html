@@ -1,15 +1,19 @@
 {{define "page.action"}}
 {{template "layout.header" "Review"}}
-<main>
-{{template "component.status" .}}
-{{template "component.account" .}}
-{{template "component.payload" .}}
-{{if .Editors}}{{template "component.editor" .}}{{end}}
-{{if .Confirmation}}
-  {{template "component.confirmation" .}}
-{{else if .CSRF}}
-  {{template "component.decision" .}}
-{{end}}
+<main id="content">
+  {{template "component.status" .}}
+  <div class="review">
+    <section class="panel payload">
+      {{template "component.payload" .}}
+      {{if .Editors}}{{template "component.editor" .}}{{end}}
+    </section>
+    <section class="panel account">{{template "component.account" .}}</section>
+  </div>
+  {{if .Confirmation}}
+    {{template "component.confirmation" .}}
+  {{else if and .CSRF (not .Invalid)}}
+    {{template "component.decision" .}}
+  {{end}}
 </main>
 {{template "layout.footer"}}
 {{end}}

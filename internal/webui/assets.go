@@ -2,6 +2,8 @@ package webui
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -10,8 +12,9 @@ import (
 // Only exact, content-addressed public resources are routable. The
 // embedded template tree and filesystem directories have no handlers.
 type assets struct {
-	urls map[string]string
-	mux  *http.ServeMux
+	integrity string
+	urls      map[string]string
+	mux       *http.ServeMux
 }
 
 func loadAssets() (*assets, error) {
@@ -29,6 +32,10 @@ func loadAssets() (*assets, error) {
 			return err
 		}
 		path := fmt.Sprintf("/assets/%x/%s", sha256.Sum256(data), name)
+		if name == "js/ui.js" {
+			sum := sha256.Sum256(data)
+			a.integrity = "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+		}
 		a.urls[name] = path
 		a.mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -37,7 +44,23 @@ func loadAssets() (*assets, error) {
 		})
 		return nil
 	})
-	return a, err
+	if err != nil {
+		return nil, err
+	}
+	icon, err := a.url("app.svg")
+	if err != nil {
+		return nil, err
+	}
+	a.mux.HandleFunc("GET /assets/app.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/manifest+json")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		json.NewEncoder(w).Encode(map[string]any{
+			"name": "AwaitOK", "short_name": "AwaitOK", "start_url": "/", "scope": "/", "display": "standalone",
+			"icons": []map[string]string{{"src": icon, "type": "image/svg+xml", "sizes": "any"}},
+		})
+	})
+	return a, nil
 }
 
 func (a *assets) url(name string) (string, error) {
