@@ -152,7 +152,7 @@ stateDiagram-v2
     Ready --> Attached: Commit proposal
     Attached --> Attached: Edit creates a pending revision
     Attached --> Retained: Reject, expire or finish delivery
-    Retained --> Deleted: Payload retention expires
+    Retained --> Deleted: File retention expires
     Deleted --> [*]
 ```
 
@@ -178,13 +178,21 @@ The retention worker checks for expired files every 250 ms in bounded batches.
 | --- | --- | --- |
 | Reserved or partly uploaded | 15 minutes after reservation | `files.upload.token_ttl_seconds` |
 | Uploaded and unattached | 1 hour after upload completion | `files.upload.unattached_ttl_seconds` |
-| Delivered, rejected or expired action | 30 days after acknowledgement, rejection or expiry | `retention.payload_days` |
+| Delivered action | 24 hours after HTTP 200 or 201 | `files.retention.delivered_seconds` |
+| Rejected or expired action | 30 days after rejection or expiry | `retention.payload_days` |
 | Unresolved delivery | 90 days after the first suspension or exhaustion of retries | `retention.unresolved_delivery_days` |
 
-Attached files share the action's payload retention, including files removed
-from later revisions. Set retention globally or per action type. Retrying
-does not reset the unresolved deadline. A successful delivery starts ordinary
-payload retention. Expiring a download token only revokes that grant.
+The 24-hour clock starts when AwaitOK records the executor's acknowledgement.
+It applies to all files of the action, including those removed during review.
+An outstanding grant delays early cleanup until it expires. Payload retention
+sets the upper bound. The manifest and SHA-256 remain in history until payload
+purge. Retrying does not reset the unresolved deadline.
+
+For example, the sample Connection issues a 15-minute grant. If a webhook
+arrives at 10:00 and the executor acknowledges at 10:01, it can start a
+download at 10:05. The token expires at 10:15 even though the bytes normally
+remain until 10:01 the next day. Size the grant for queue latency and all
+download requests, including retries.
 
 When a byte budget is full, AwaitOK refuses new reservations. It does not
 evict earlier files. Budget extra space for database pages, journals and

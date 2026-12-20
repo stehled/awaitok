@@ -17,7 +17,10 @@ import (
 
 var reviewNow = time.Now
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db                  *sql.DB
+	deliveredFileMillis int64
+}
 
 func Open(path string) (*Store, error) {
 	// A live backup holds a read lock. Let every writer connection wait for it
@@ -35,7 +38,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db}, nil
+	return &Store{db: db, deliveredFileMillis: dayMillis}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

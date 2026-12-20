@@ -41,6 +41,11 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 	if len(v.Envelope.Payload) == 0 {
 		return nil
 	}
+	if len(page.Files) > 0 {
+		if err := q.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM uploads WHERE action_id=?)", v.ID).Scan(&page.FilesExpired); err != nil {
+			return err
+		}
+	}
 	data, err := jsonschema.UnmarshalJSON(bytes.NewReader(v.Envelope.Payload))
 	if err != nil {
 		return err

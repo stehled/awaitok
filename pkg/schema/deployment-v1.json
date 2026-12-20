@@ -71,6 +71,18 @@
             "max_user_bytes"
           ]
         },
+        "retention": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "delivered_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 31536000,
+              "default": 86400
+            }
+          }
+        },
         "download": {
           "type": "object",
           "additionalProperties": false,

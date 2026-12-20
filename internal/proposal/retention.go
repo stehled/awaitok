@@ -80,6 +80,10 @@ func (s *Store) ConfigureRetention(d *catalog.Deployment) error {
 		return err
 	}
 	defaults := d.Retention
+	deliveredMillis := d.Files.Retention.Delivered * 1000
+	if deliveredMillis == 0 {
+		deliveredMillis = dayMillis
+	}
 	if _, err := tx.Exec("INSERT INTO retention SELECT DISTINCT type,?,?,?,? FROM actions", defaults.Payload*dayMillis, defaults.Audit*dayMillis, defaults.Idempotency*dayMillis, defaults.Unresolved*dayMillis); err != nil {
 		return err
 	}
@@ -89,7 +93,11 @@ func (s *Store) ConfigureRetention(d *catalog.Deployment) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.deliveredFileMillis = deliveredMillis
+	return nil
 }
 
 // Sweep small batches independently of reads and replays.
@@ -127,6 +135,15 @@ func (s *Store) cleanup(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, q, now); err != nil {
 			return err
 		}
+	}
+	// Delete all revisions' bytes together. Keep the signed manifest until
+	// payload expiry, and allow an asynchronous receiver to use live grants.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM uploads WHERE action_id IN (
+ SELECT DISTINCT u.action_id FROM uploads u JOIN actions a ON a.id=u.action_id
+ WHERE u.action_id IS NOT NULL AND a.delivery_state='delivered' AND a.completed_at<=?
+ AND NOT EXISTS (SELECT 1 FROM file_grants g WHERE g.action_id=u.action_id)
+ LIMIT 16)`, now-s.deliveredFileMillis); err != nil {
+		return err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT a.id,unresolved FROM actions a JOIN retention USING(type) LEFT JOIN outbox o ON a.id=o.action_id
  WHERE a.purged=0 AND coalesce(o.lease_until,0)=0 AND

@@ -16,6 +16,7 @@ type Action struct {
 	Removable    []webhook.File
 	Files        []webhook.File
 	CanReadFiles bool
+	FilesExpired bool
 	Item
 	Account                               Account
 	Hash, BlockedRule, CSRF, Confirmation string
@@ -48,6 +49,7 @@ type Change struct{ Path, Before, After string }
 
 type Operation struct {
 	CanReadFiles bool
+	FilesExpired bool
 	Item
 	Connection, Delivery string
 	Events               []AuditEvent

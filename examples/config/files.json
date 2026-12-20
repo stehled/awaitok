@@ -107,6 +107,9 @@
       "max_file_bytes": 1048576,
       "max_user_bytes": 52428800
     },
+    "retention": {
+      "delivered_seconds": 86400
+    },
     "download": {
       "token_ttl_seconds": 3600,
       "max_concurrent_downloads": 8

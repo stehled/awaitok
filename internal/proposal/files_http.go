@@ -211,6 +211,11 @@ func (s *Store) download(w http.ResponseWriter, r *http.Request, d *catalog.Depl
 		if f.ID != file {
 			continue
 		}
+		var exists int
+		if s.db.QueryRowContext(ctx, "SELECT 1 FROM uploads WHERE action_id=? AND id=? AND sha=?", id, file, f.SHA256).Scan(&exists) != nil {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Filename}))
 		w.Header().Set("X-Content-Type-Options", "nosniff")

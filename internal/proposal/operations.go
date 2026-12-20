@@ -135,6 +135,9 @@ func operationList(ctx context.Context, tx *sql.Tx, grants map[actionConnection]
 }
 
 func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
+	if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM uploads WHERE action_id=?)", v.ID).Scan(&v.FilesExpired); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT a.event,a.at,a.issuer,a.subject,a.revision,r.hash,r.envelope
  FROM audit a JOIN revisions r ON r.action_id=a.action_id AND r.revision=a.revision
  WHERE a.action_id=? ORDER BY a.id DESC`, v.ID)

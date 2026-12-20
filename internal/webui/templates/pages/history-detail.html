@@ -27,7 +27,7 @@
  <h3>Attachments</h3>
  {{$revision := .Revision}}
  {{range .Files}}
- <p>{{if $.CanReadFiles}}<a download href="/actions/{{$.ID}}/revisions/{{$revision}}/files/{{.ID}}">{{.Filename}}</a>{{else}}{{.Filename}}{{end}} · {{.ContentType}} · {{.Size}} bytes<br>
+ <p>{{if $.FilesExpired}}{{.Filename}} · File no longer available{{else if $.CanReadFiles}}<a download href="/actions/{{$.ID}}/revisions/{{$revision}}/files/{{.ID}}">{{.Filename}}</a>{{else}}{{.Filename}}{{end}} · {{.ContentType}} · {{.Size}} bytes<br>
  <code>{{.ID}}</code><br>SHA-256 <code data-copy>{{.SHA256}}</code></p>
  {{end}}
  {{end}}

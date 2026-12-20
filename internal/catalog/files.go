@@ -24,6 +24,9 @@ type FileSettings struct {
 		Max        int64 `json:"max_file_bytes"`
 		User       int64 `json:"max_user_bytes"`
 	}
+	Retention struct {
+		Delivered int64 `json:"delivered_seconds"`
+	}
 	Download struct {
 		TTL   int64 `json:"token_ttl_seconds"`
 		Slots int   `json:"max_concurrent_downloads"`
@@ -43,6 +46,7 @@ func defaultFiles() (f FileSettings) {
 	f.Listen = "127.0.0.1:8083"
 	f.Upload.TTL = 900
 	f.Upload.Unattached = 3600
+	f.Retention.Delivered = 86400
 	f.Download.TTL = 3600
 	f.Download.Slots = 8
 	return

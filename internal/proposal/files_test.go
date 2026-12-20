@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReservationLifecycle(t *testing.T) {
@@ -86,5 +87,63 @@ func TestReadFilesRequiresBothGrants(t *testing.T) {
 				t.Fatal(action, connection)
 			}
 		}
+	}
+}
+
+func TestDeliveredFileRetention(t *testing.T) {
+	s, _ := reviewFixture(t)
+	d, err := catalog.Load("../../examples/config/files.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ConfigureRetention(d); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	for _, tc := range []struct {
+		id, state string
+		age       int64
+		grant     bool
+		keep      bool
+	}{
+		{"before", "delivered", dayMillis - 60000, false, true},
+		{"after", "delivered", dayMillis + 60000, false, false},
+		{"retry", "retrying", dayMillis + 60000, false, true},
+		{"async", "delivered", dayMillis + 60000, true, true},
+	} {
+		_, err = s.db.Exec(`INSERT INTO actions(id,issuer,subject,type,status,current_revision,expires_at,delivery_state,completed_at)
+ VALUES(?1,'demo','author','note.create','approved',1,0,?2,CASE WHEN ?2='delivered' THEN ?3 END)`, tc.id, tc.state, now-tc.age)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.db.Exec(`INSERT INTO uploads(id,issuer,subject,filename,mime,size,sha,expires,action_id)
+ VALUES(?1,'demo','author','note.txt','text/plain',1,'hash',0,?1)`, tc.id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.db.Exec("INSERT INTO file_blocks VALUES(?,0,x'61')", tc.id); err != nil {
+			t.Fatal(err)
+		}
+		if tc.grant {
+			if _, err = s.db.Exec("INSERT INTO file_grants VALUES('hash',?,1,'local',?)", tc.id, now/1000+60); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err = s.cleanup(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var kept, purged bool
+		if err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM file_blocks WHERE file_id=?1),purged FROM actions WHERE id=?1", tc.id).Scan(&kept, &purged); err != nil || kept != tc.keep || purged {
+			t.Fatal(tc.id, kept, purged, err)
+		}
+	}
+	if _, err = s.db.Exec("UPDATE file_grants SET expires=0"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = s.db.QueryRow("SELECT count(*) FROM uploads WHERE id='async'").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
 	}
 }
