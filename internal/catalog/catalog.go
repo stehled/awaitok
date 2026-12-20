@@ -136,7 +136,7 @@ func Load(path string) (*Deployment, error) {
 			return nil, fmt.Errorf("%s: %w", a.Type, err)
 		}
 		for _, pointer := range a.EditPaths {
-			if schemaAt(a.Validator, pointer) == nil {
+			if a.SchemaAt(pointer) == nil {
 				return nil, fmt.Errorf("%s: invalid edit path %q", a.Type, pointer)
 			}
 		}
@@ -147,7 +147,12 @@ func Load(path string) (*Deployment, error) {
 	return &d, nil
 }
 
-func schemaAt(schema *jsonschema.Schema, pointer string) *jsonschema.Schema {
+// SchemaAt resolves a configured field pointer against the pinned contract.
+func (a Action) SchemaAt(pointer string) *jsonschema.Schema {
+	if !strings.HasPrefix(pointer, "/") {
+		return nil
+	}
+	schema := a.Validator
 	unescape := strings.NewReplacer("~1", "/", "~0", "~")
 	tokens := strings.Split(pointer[1:], "/")
 	for {

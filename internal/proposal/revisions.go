@@ -80,7 +80,7 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 			if ok && !str {
 				text = literal(payload, path)
 			}
-			page.Editors = append(page.Editors, webui.Editor{Path: path, Value: text, JSON: !str})
+			page.Editors = append(page.Editors, webui.NewEditor(path, a.SchemaAt(path), text, str))
 		}
 	}
 	return nil

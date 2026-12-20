@@ -16,7 +16,9 @@ summary {
   margin-top: .5rem;
 }
 
-textarea {
+.editor textarea,
+.editor select,
+.editor input[type="text"] {
   display: block;
   width: 100%;
   box-sizing: border-box;

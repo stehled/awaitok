@@ -28,8 +28,9 @@ type Item struct {
 func (i Item) Deadline() string { return time.UnixMilli(i.Expires).UTC().Format(time.RFC3339) }
 
 type Editor struct {
-	Path, Value string
-	JSON        bool
+	Path, Value, InputMode string
+	JSON                   bool
+	Options                []string
 }
 type Change struct{ Path, Before, After string }
 

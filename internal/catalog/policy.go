@@ -143,7 +143,7 @@ func (a Action) validateRules(roles map[string][]Principal) error {
 		}
 		for i := range r.Conditions {
 			c := &r.Conditions[i]
-			schema := schemaAt(a.Validator, c.Path)
+			schema := a.SchemaAt(c.Path)
 			if schema == nil || schema.Types == nil || len(schema.Types.ToStrings()) != 1 {
 				return fmt.Errorf("rule %q: unknown or untyped path %q", r.ID, c.Path)
 			}

@@ -116,7 +116,7 @@ With the proposal from section 1 and a local **edit_paths** list containing only
 
 The server walks the stored JSON, follows local schema references and renders nested objects and arrays recursively. It uses a schema title when available and otherwise falls back to the property name or item number. Reviewers can expand the raw JSON to check the original keys and types. The account and destination appear separately, using the stored Connection binding.
 
-The built-in HTML template supplies the layout and decision controls. The editor uses text areas for permitted scalar paths. Existing strings accept plain text. Other scalar inputs use JSON syntax. A schema enum constrains validation but does not automatically produce a dropdown. Providers supply data definitions and labels, never executable browser code.
+The built-in HTML template supplies the layout and decision controls. Only configured scalar paths get editors. Existing booleans and single-line string enums use dropdowns. Numeric fields use text inputs with a keyboard hint to preserve exact JSON numbers. Other strings accept plain text. Missing properties and other non-string values use JSON syntax. The server validates the resulting payload against the pinned schema and rechecks prohibitions before saving a revision. Providers supply data definitions and labels, never executable browser code.
 
 On save, the server rejects unlisted edits and validates the full result against the same payload schema used for MCP. The reviewer can compare changed paths with revision 1 before approving. A field title is presentation metadata, so operators should review label changes just as carefully as validation changes.
 
