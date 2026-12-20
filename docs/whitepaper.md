@@ -197,6 +197,10 @@ AwaitOK uses different keys for identity and delivery. A gateway signs a claim a
 | Revision SHA-256 | The approved serialized envelope matches the bytes selected for delivery. |
 | Signed Content-Digest | The request body is bound to the signed HTTP components. |
 
+### File integrity and delegated access
+
+For [attachments](attachments.md), MCP carries UUIDs. AwaitOK computes SHA-256 while receiving the raw upload. A revision binds the ordered file manifest, including byte lengths and hashes, to the payload and Connection. Reviewers can remove files only on granted paths. Removing a file creates a pending revision. Each webhook attempt signs a fresh download capability and its expiry alongside the stable body digest. The executor verifies each downloaded file against the approved manifest before committing the effect.
+
 ### Signing one attempt
 
 The envelope carries the action ID, revision, type, contract and configuration fingerprints, payload, Connection details, destination and authentication profile. Secret values stay outside the envelope. A change to the selected destination must not redirect an existing approval. The configuration fingerprint excludes retention settings and credential values, so it cannot detect every operational change.
@@ -250,6 +254,7 @@ Run a single process per SQLite database on storage with working file locks. Sep
 | 8080 | MCP gateway | /mcp, with 308 from /mcp/ |
 | 8081 | Review gateway | Browser sessions and decisions |
 | 8082 | Private monitoring network | Health and optional metrics |
+| 8083 | Optional separate HTTPS origin | Bearer-authorized uploads and downloads |
 
 The server opens management after initialization. Liveness tests HTTP responsiveness. Readiness checks database access and fails during shutdown. Readiness does not test external delivery, key trust at an executor or the user's ability to log in. Keep unauthenticated probes and optional metrics off public routes.
 

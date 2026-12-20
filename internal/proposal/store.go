@@ -64,7 +64,7 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	if version > 5 {
+	if version > 6 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if _, err := tx.Exec(schema); err != nil {
@@ -93,6 +93,11 @@ func migrate(db *sql.DB) error {
 	}
 	if version < 5 {
 		if _, err := tx.Exec(reviewIndexes); err != nil {
+			return err
+		}
+	}
+	if version < 6 {
+		if _, err := tx.Exec(fileTables); err != nil {
 			return err
 		}
 	}
@@ -269,6 +274,10 @@ func (s *Store) propose(ctx context.Context, p catalog.Principal, roles []string
 		return status{}, err
 	}
 	e.ActionID, e.Revision = result.ID, 1
+	e.Files, err = attach(ctx, tx, p, a, account.Files, result.ID, payload)
+	if err != nil {
+		return status{}, err
+	}
 	e.Payload, err = json.Marshal(payload)
 	if err != nil {
 		return status{}, err

@@ -11,13 +11,13 @@ follow the [JWT gateway guide](gateway.md) instead of the Cloudflare steps.
 
 ## Upgrade the review database
 
-Before starting the first build with SQLite schema version 5, take a
-[verified backup](backup.md). Startup backfills the frozen Connection ID
+Before starting the first build with SQLite schema version 6, take a
+[verified backup](backup.md). Version 6 adds reservations, file blocks and download grants, including for deployments with uploads disabled. When upgrading from before version 5, startup also backfills the frozen Connection ID
 and delivery state, builds list indexes and installs transactional triggers
 for the inbox change counter and delivery state. Allow time and free disk
 space for a write transaction over the existing data.
 
-An older binary rejects version 5. For a rollback, stop writes and restore
+An older binary rejects version 6. For a rollback, stop writes and restore
 the pre-upgrade backup into a separate directory. Reconcile any decisions
 or deliveries made after that snapshot with executors before resuming.
 

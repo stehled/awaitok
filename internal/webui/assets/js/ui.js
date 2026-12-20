@@ -76,7 +76,7 @@ if (inbox) {
         method: "HEAD", cache: "no-store", mode: "same-origin", redirect: "error",
         signal: AbortSignal.timeout(10000)
       });
-      const version = response.headers.get("X-Inbox-Version");
+      const version = response.headers.get("AwaitOK-Inbox-Version");
       if (!response.ok || !version) throw new Error();
       status.textContent = "";
       if (idle() && version !== inbox.dataset.inbox) location.reload();

@@ -1,0 +1,191 @@
+package main_test
+
+import (
+	"awaitok/pkg/webhook"
+	"bytes"
+	"crypto/mldsa"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAttachmentDelivery(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	check(t, err)
+	addr := listener.Addr().String()
+	check(t, listener.Close())
+	base := "http://" + addr
+	var verifier webhook.Verifier
+	received := make(chan webhook.Envelope, 4)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		bad := r.Clone(r.Context())
+		bad.Header.Set("AwaitOK-Files-Token", "akd_"+strings.Repeat("x", 43))
+		bad.Body = io.NopCloser(bytes.NewReader(raw))
+		if _, _, err := verifier.Verify(bad); err == nil {
+			t.Error("accepted a modified access token")
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		e, _, err := verifier.Verify(r)
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		received <- e
+		if len(received) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(server.Close)
+	s := launch(t, func(dir string, d obj) {
+		pub, err := os.ReadFile(filepath.Join(dir, "ml.pub"))
+		check(t, err)
+		key, err := mldsa.NewPublicKey(mldsa.MLDSA44(), pub)
+		check(t, err)
+		verifier = webhook.Verifier{Profile: webhook.MLDSA44, Keys: map[string]*mldsa.PublicKey{"local": key}, TargetURI: "http://" + server.Listener.Addr().String() + "/notes"}
+		server.Start()
+		d["files"] = obj{"enabled": true, "listen": addr, "public_base_url": base, "allowed_content_types": []string{"text/plain"}, "max_storage_bytes": 10485760, "upload": obj{"max_file_bytes": 1048576, "max_user_bytes": 5242880}, "grants": obj{"upload": []string{"operator"}}}
+		c := d["connections"].(obj)["local"].(obj)
+		c["destination"] = verifier.TargetURI
+		c["files"] = obj{"enabled": true, "max_files": 3, "max_total_bytes": 3145728}
+		a := d["actions"].([]any)[0].(obj)
+		for _, x := range []obj{a, c} {
+			x["grants"].(obj)["read_files"] = []string{"operator"}
+		}
+		a["rules"] = json.RawMessage(`[{"id":"automatic","decision":"approve","role":"operator","conditions":[{"path":"/title","op":"eq","value":"Hi"}]}]`)
+		a["edit_paths"] = []string{"/title", "/content", "/attachments"}
+		a["max_attempts"] = 2
+		a["initial_backoff_seconds"] = 1
+		data, err := os.ReadFile("../../examples/config/note.files.json")
+		check(t, err)
+		check(t, os.WriteFile(filepath.Join(dir, "note.create.json"), data, 0600))
+		a["sha256"] = fmt.Sprintf("%x", sha256.Sum256(data))
+	})
+	content := strings.Repeat("abc", 100000)
+	call := func(name, args string) string {
+		return request(t, s.mcp, "mcp.example.org", s.token(t, "agent", "demo", nil), fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, name, args), http.StatusOK)
+	}
+	type reservation struct {
+		ID     string `json:"file_id"`
+		Upload struct{ URL, Token string }
+	}
+	reserve := func(key string) reservation {
+		raw := call("create_upload", fmt.Sprintf(`{"filename":"<draft>.txt","content_type":"text/plain","size":%d,"request_id":%q}`, len(content), key))
+		var reply struct {
+			Result struct {
+				StructuredContent reservation
+			}
+		}
+		for line := range strings.SplitSeq(raw, "\n") {
+			if data, ok := strings.CutPrefix(line, "data:"); ok {
+				check(t, json.Unmarshal([]byte(data), &reply))
+			}
+		}
+		file := reply.Result.StructuredContent
+		if file.ID == "" || !strings.HasPrefix(file.Upload.URL, base+"/v1/uploads/") {
+			t.Fatal("missing reservation")
+		}
+		return file
+	}
+	file := reserve("one")
+	put := func(file reservation, body string, want int) {
+		req, err := http.NewRequest(http.MethodPut, file.Upload.URL, strings.NewReader(body))
+		check(t, err)
+		req.Header.Set("Authorization", "Bearer "+file.Upload.Token)
+		req.Header.Set("Content-Type", "text/plain")
+		req.Header.Set("If-None-Match", "*")
+		resp, err := http.DefaultClient.Do(req)
+		check(t, err)
+		check(t, resp.Body.Close())
+		if resp.StatusCode != want {
+			t.Fatalf("upload: %d", resp.StatusCode)
+		}
+	}
+	put(file, "short", http.StatusBadRequest)
+	put(file, content, http.StatusCreated)
+	put(file, content, http.StatusNotFound)
+	removed := reserve("two")
+	put(removed, content, http.StatusCreated)
+	args := fmt.Sprintf(`{"connection":"local","request_id":"proposal","payload":{"title":"Hi","content":"Body","attachments":[%q,%q]}}`, file.ID, removed.ID)
+	if !s.submit(t, "other", args).IsError {
+		t.Fatal("cross-owner attachment")
+	}
+	id := s.pendingID(t, "demo", args)
+	if s.pendingID(t, "demo", args) != id || !s.submit(t, "demo", strings.Replace(args, "proposal", "another", 1)).IsError {
+		t.Fatal("reservation reuse")
+	}
+	path := "/actions/" + id
+	human := s.token(t, "human", "demo", nil)
+	page := s.page(t, human, path, nil, "", http.StatusOK)
+	download := path + "/revisions/1/files/" + file.ID
+	if !strings.Contains(page, "&lt;draft&gt;.txt") || !strings.Contains(page, download) || s.page(t, human, download, nil, "", http.StatusOK) != content {
+		t.Fatal("review attachment")
+	}
+	s.page(t, s.token(t, "agent", "demo", nil), download, nil, "", http.StatusNotFound)
+	stale := decisionForm(t, page, "approve")
+	edit := decisionForm(t, page, "edit")
+	edit.Set("remove", removed.ID)
+	s.page(t, human, path+"/decision", edit, origin, http.StatusSeeOther)
+	s.page(t, human, path+"/decision", stale, origin, http.StatusConflict)
+	page = s.page(t, human, path, nil, "", http.StatusOK)
+	s.page(t, human, path+"/decision", decisionForm(t, page, "approve"), origin, http.StatusSeeOther)
+	if s.submit(t, "demo", args).StructuredContent.ID != id {
+		t.Fatal("missing replay")
+	}
+	expectDelivery(t, s, id, "delivered")
+	if len(received) != 2 {
+		t.Fatal("missing retry")
+	}
+	first, second := <-received, <-received
+	if first.Access.Token == second.Access.Token || first.ContentDigest != second.ContentDigest || first.ActionID != id || len(second.Files) != 1 {
+		t.Fatal("retry changed approval or reused grant")
+	}
+	for _, e := range []webhook.Envelope{first, second} {
+		var data bytes.Buffer
+		check(t, e.Download(t.Context(), base, file.ID, &data))
+		if data.String() != content {
+			t.Fatal("invalid download")
+		}
+	}
+	for _, endpoint := range []string{download, path + "/revisions/2/files/" + removed.ID} {
+		req, err := http.NewRequest(http.MethodGet, base+"/v1"+endpoint, nil)
+		check(t, err)
+		req.Header.Set("Authorization", "Bearer "+second.Access.Token)
+		resp, err := http.DefaultClient.Do(req)
+		check(t, err)
+		check(t, resp.Body.Close())
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatal("access outside approved revision")
+		}
+	}
+	download = path + "/revisions/2/files/" + file.ID
+	req, err := http.NewRequest(http.MethodGet, base+"/v1"+download, nil)
+	check(t, err)
+	req.Header.Set("Authorization", "Bearer "+second.Access.Token)
+	req.Header.Set("Range", "bytes=262140-262149")
+	client := http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Do(req)
+	check(t, err)
+	defer func() { check(t, resp.Body.Close()) }()
+	part, err := io.ReadAll(resp.Body)
+	check(t, err)
+	if resp.StatusCode != http.StatusPartialContent || string(part) != content[262140:262150] {
+		t.Fatal("range across blocks")
+	}
+}

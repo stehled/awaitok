@@ -1,0 +1,257 @@
+# Attachments
+
+An agent reserves a file over MCP, uploads its bytes over HTTP and proposes an
+action with the returned UUID. Reviewers see the file manifest. After approval,
+the executor downloads the files from a separate origin. The 1 MiB JSON limit
+continues to apply to MCP and the complete webhook body.
+
+## Try it locally
+
+Run the [integration test](../cmd/awaitok/files_test.go) from the repository root with Go 1.27.
+
+```sh
+go test -count=1 -v -run '^TestAttachmentDelivery$' ./cmd/awaitok
+```
+
+It starts AwaitOK, a local HTTP receiver and a temporary SQLite database.
+It uploads two synthetic files, removes one in review, rejects the stale
+approval and delivers the second revision. The receiver returns 503 once,
+then 201. The test verifies both grants after acknowledgement, byte ranges
+across SQLite blocks and denial of access to the removed file.
+
+## Configuration
+
+Files are disabled by default. Start with [files.json](../examples/config/files.json)
+and its pinned [note.files.json](../examples/config/note.files.json). Validate them together.
+
+```sh
+go run ./cmd/awaitok validate examples/config/files.json
+```
+
+Replace the example hosts, identity settings, public keys, signing key path and
+destination before serving. Keep one replica per SQLite volume. Forward
+`https://files.example.org/v1/` to the optional listener at `127.0.0.1:8083`.
+Preserve the Host, Authorization, Content-Length, If-None-Match and Range headers.
+Use a dedicated HTTPS origin. A local test can use HTTP with a numeric loopback
+host and port matching the listener. For containers, set a private network
+listener and route through the proxy. Keep MCP and UI on their own gateways.
+
+Do not forward browser cookies or inject the gateway's bearer token on this
+route. The Files API accepts its own bearer tokens and rejects requests with
+an Origin header or query parameters. Redact Authorization, MCP results and
+the two file access headers in traces and proxy logs. Keep upload URLs and
+tokens out of prompts and action payloads.
+
+| Setting | Meaning |
+| --- | --- |
+| `files.grants.upload` | Roles that may reserve, inspect and delete their own files |
+| `files.allowed_content_types` | Exact MIME types after Go content sniffing, without parameters |
+| `files.upload.max_file_bytes` | Maximum size of one file |
+| `files.upload.max_user_bytes`, `files.max_storage_bytes` | Per-principal and global byte budgets, including reservations and retained files |
+| `files.upload.token_ttl_seconds` | Upload deadline from reservation, default 900 |
+| `files.upload.unattached_ttl_seconds` | Time to propose after successful upload, default 3600 |
+| `files.download.token_ttl_seconds` | Default and ceiling for a download grant, default 3600 |
+| `files.download.max_concurrent_downloads` | Shared Files API transfer slots, default 8 |
+| `connections.<id>.files` | Explicit opt-in with `enabled`, `max_files`, `max_total_bytes` and optional shorter `download_token_ttl_seconds` |
+
+The contract marks each file ID explicitly. A regular UUID stays ordinary data.
+This example allows up to three distinct text files.
+
+```json
+{
+  "type": "array",
+  "maxItems": 3,
+  "uniqueItems": true,
+  "items": {
+    "type": "string",
+    "format": "uuid",
+    "x-awaitok-file": {
+      "contentTypes": ["text/plain"],
+      "maxBytes": 1048576
+    }
+  }
+}
+```
+
+## Upload and propose
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant M as MCP
+    participant F as Files API
+    participant S as SQLite
+    A->>M: create_upload(filename, content_type, size, request_id)
+    M->>S: Reserve quota and store token hash
+    M-->>A: file_id, PUT URL, token, expiry
+    A->>F: PUT raw bytes with upload token
+    F->>S: Write blocks, finalize SHA-256, consume token
+    F-->>A: 201 Created
+    A->>M: propose_note_create(connection, payload with file_id)
+    M->>S: Check owner and limits, bind manifest to revision 1
+    M-->>A: Pending action ID and review URL
+```
+
+Call `create_upload` with these arguments for a file containing exactly
+`hello` followed by a single LF.
+
+```json
+{"filename":"draft.txt","content_type":"text/plain","size":6,"request_id":"draft-1"}
+```
+
+The result contains `file_id`, `status: pending_upload` and an `upload` object
+with `method`, `url`, `token` and `expires_at` in Unix seconds. An authorized
+client supplies the token via a protected header. The following example reads
+it from a private file containing one line, `Authorization: Bearer aku_…`.
+
+```sh
+printf 'hello\n' > draft.txt
+curl --fail --request PUT --header @upload.headers \
+  --header 'If-None-Match: *' --header 'Content-Type: text/plain' \
+  --upload-file draft.txt "$UPLOAD_URL"
+```
+
+PUT writes the complete content at the reserved URL. Send the exact byte
+length with no compression. An interrupted upload can restart from byte zero
+before expiry. A successful write consumes the token. If the reply is lost,
+call `get_file` with `{"file_id":"…"}` to check the status. Repeating the optional
+reservation key with identical metadata rotates a pending token without
+extending its lifetime. Different metadata yields a 409 tool conflict while
+the reservation exists. `delete_file` takes the same ID and only deletes an
+unattached file owned by the caller.
+
+Use the actual UUID in the proposal. The proposal request ID is independent
+of the upload request ID.
+
+```json
+{
+  "connection": "local",
+  "request_id": "note-1",
+  "payload": {
+    "title": "Draft",
+    "content": "Please review the attached text.",
+    "attachments": ["22729c24-3eaa-499f-88ec-5bbf8c06a39c"]
+  }
+}
+```
+
+Ownership uses the verified issuer and subject. Two agents acting for the
+same principal share that identity. The caller needs the normal action
+`propose` and Connection `use` grants. A file binds to one action. Replaying
+the original proposal after a reviewer edits it returns the same action.
+Another proposal must obtain its own files.
+
+## Review and retention
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reserved
+    Reserved --> Ready: Complete upload
+    Reserved --> Deleted: Expire or delete
+    Ready --> Deleted: Expire or delete
+    Ready --> Attached: Commit proposal
+    Attached --> Attached: Edit creates a pending revision
+    Attached --> Retained: Reject, expire or finish delivery
+    Retained --> Deleted: Payload retention expires
+    Deleted --> [*]
+```
+
+An approve rule falls back to manual review for any nonempty manifest.
+Reject and blocked decisions still apply. The UI shows the escaped filename,
+ID, MIME type, size and SHA-256. Downloading requires `read_files` on **both**
+the action and Connection, plus approval access for a current pending or blocked
+revision or history access for a retained revision. Retry alone grants no file
+access. Files are served as downloads. Treat their contents as untrusted.
+Content sniffing cannot detect malware.
+
+Grant an array path such as `/attachments` in `edit_paths` to permit removal
+of direct file items. A single optional file property uses its own path.
+The resulting payload must validate again. Reviewers cannot replace IDs or
+add files. Removed files remain available to authorized history readers for
+the original revision. The new revision requires a separate approval.
+
+SQLite stores 256 KiB blocks and hashes of random 256-bit capability tokens.
+Each owner can have at most 100 unbound reservations and ready files combined.
+The retention worker checks for expired files every 250 ms in bounded batches.
+
+| File state | Default deletion time | Setting |
+| --- | --- | --- |
+| Reserved or partly uploaded | 15 minutes after reservation | `files.upload.token_ttl_seconds` |
+| Uploaded and unattached | 1 hour after upload completion | `files.upload.unattached_ttl_seconds` |
+| Delivered, rejected or expired action | 30 days after acknowledgement, rejection or expiry | `retention.payload_days` |
+| Unresolved delivery | 90 days after the first suspension or exhaustion of retries | `retention.unresolved_delivery_days` |
+
+Attached files share the action's payload retention, including files removed
+from later revisions. Set retention globally or per action type. Retrying
+does not reset the unresolved deadline. A successful delivery starts ordinary
+payload retention. Expiring a download token only revokes that grant.
+
+When a byte budget is full, AwaitOK refuses new reservations. It does not
+evict earlier files. Budget extra space for database pages, journals and
+[backups](backup.md). Deleting rows frees pages for reuse and may leave the
+database file at its previous size.
+
+## Signed download access
+
+```mermaid
+sequenceDiagram
+    participant H as Reviewer
+    participant A as AwaitOK
+    participant E as Executor
+    participant F as Files API
+    H->>A: Approve revision and hash
+    A->>A: Commit decision and outbox together
+    loop Each delivery attempt
+        A->>E: Signed POST with frozen manifest and fresh grant
+        E->>E: Verify signature, digest, account and idempotency key
+        E-->>A: 200 or 201 once responsibility is durable
+    end
+    loop Each approved file
+        E->>F: GET scoped path with download token
+        F-->>E: File bytes or requested range
+        E->>E: Check total size and SHA-256 before use
+    end
+```
+
+The signed JSON includes a top-level `files` array. Each entry contains
+`id`, `filename`, `content_type`, `size` and lowercase hex `sha256`. Payload
+fields refer to entries by ID. The body and idempotency key remain identical
+across retries. The request carries two additional headers. Insert these
+lines after the idempotency key in the [signature base](webhook.md#signed-request)
+and extend each signature's covered components in exactly this order.
+
+```text
+"awaitok-files-token": akd_TOKEN
+"awaitok-files-expires": UNIX_SECONDS
+"@signature-params": ("@method" "@target-uri" "content-type" "content-digest" "idempotency-key" "awaitok-files-token" "awaitok-files-expires");created=C;expires=E;keyid="ID";alg="ALG"
+```
+
+The webhook signature lasts 60 seconds. The download token has a separate
+expiry and covers one action, revision and Connection. Each retry issues a
+fresh token. Earlier grants can remain valid until their own deadlines.
+A 200 or 201 does not revoke them. Fileless deliveries omit both headers
+and the manifest.
+
+Pin the Files API origin in executor configuration. Use
+`GET /v1/actions/{action_id}/revisions/{revision}/files/{file_id}` with
+`Authorization: Bearer akd_…`. HEAD and Range are supported. Verify the
+complete file after reassembly. Never follow redirects with the credential.
+
+With the [Go helper](../pkg/webhook/files.go), call `Verifier.Verify` first,
+authorize the account and operation, and check the durable receipt.
+For each file, use a fresh temporary writer and discard any partial output
+on error.
+
+```go
+if err := envelope.Download(ctx, configuredOrigin, file.ID, staging); err != nil {
+    return err
+}
+```
+
+Publish staged output only after successful verification. Choose local
+storage names independently of user filenames. Deduplicate by the signed
+idempotency key and check the original digest. A retry may update the
+download grant on an existing job without repeating its effect. For
+asynchronous work, persist the job and protect the token before returning
+success. There is no independent token refresh endpoint. If queue latency
+could exceed the grant lifetime, finish staging before acknowledging.

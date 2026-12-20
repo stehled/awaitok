@@ -61,6 +61,7 @@ func Handler(d *catalog.Deployment, s *Store, reports *activity.Reporter, verify
 				return next(ctx, method, req)
 			}
 		})
+		s.fileTools(server, d, p, authorized)
 		server.AddTool(&mcp.Tool{
 			Name:        "get_action",
 			Description: "Read the review status of your own action.",
@@ -103,6 +104,9 @@ func Handler(d *catalog.Deployment, s *Store, reports *activity.Reporter, verify
 				}
 				value, err := s.propose(ctx, p, d.RolesFor(p), action, connection, d.Connections[connection], payload, requestID)
 				if err != nil {
+					if errors.Is(err, errAttachment) {
+						return failure(err.Error()), nil
+					}
 					if errors.Is(err, errEnvelopeSize) {
 						return invalid([]fieldError{{"/payload", err.Error()}}), nil
 					}
@@ -155,7 +159,7 @@ func inputSchema(a catalog.Action, choices []string) any {
 func failure(reason string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: reason}}}
 }
-func success(value status) *mcp.CallToolResult {
+func success(value any) *mcp.CallToolResult {
 	data, _ := json.Marshal(value)
 	return &mcp.CallToolResult{StructuredContent: value, Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}
 }

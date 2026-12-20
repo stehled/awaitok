@@ -29,6 +29,8 @@ type Verifier struct {
 }
 
 type Envelope struct {
+	Files             []File          `json:"files,omitempty"`
+	Access            FileAccess      `json:"-"`
 	ActionID          string          `json:"action_id"`
 	Revision          int64           `json:"revision"`
 	Type              string          `json:"type"`
@@ -46,7 +48,10 @@ type Envelope struct {
 }
 
 var invalid = errors.New("invalid AwaitOK webhook")
-var input = regexp.MustCompile(`^` + regexp.QuoteMeta(components) + `;created=([0-9]{1,15});expires=([0-9]{1,15});keyid="([a-zA-Z0-9._-]{1,128})";alg="(ml-dsa-44|ed25519)"$`)
+var input = regexp.MustCompile("^" + regexp.QuoteMeta(components) + suffix)
+var fileInput = regexp.MustCompile("^" + regexp.QuoteMeta(fileComponents) + suffix)
+
+const suffix = `;created=([0-9]{1,15});expires=([0-9]{1,15});keyid="([a-zA-Z0-9._-]{1,128})";alg="(ml-dsa-44|ed25519)"$`
 
 func field(r *http.Request, name string) string {
 	values := r.Header.Values(name)
@@ -70,7 +75,16 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 		return Envelope{}, "", invalid
 	}
 	key, hash := field(r, "Idempotency-Key"), field(r, "Content-Digest")
-	if !v.verifySignatures(r, key, hash) {
+	var access FileAccess
+	if len(r.Header.Values(tokenHeader))+len(r.Header.Values(expiryHeader)) > 0 {
+		access.Token = field(r, tokenHeader)
+		raw := field(r, expiryHeader)
+		access.Expires, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || access.Token == "" || fmt.Sprint(access.Expires) != raw {
+			return Envelope{}, "", invalid
+		}
+	}
+	if !v.verifySignatures(r, key, hash, access) {
 		return Envelope{}, "", invalid
 	}
 
@@ -88,6 +102,17 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 		return Envelope{}, "", invalid
 	}
 	e := wire.Envelope
+	if (len(e.Files) > 0) != (access.Token != "") {
+		return Envelope{}, "", invalid
+	}
+	seen := map[string]bool{}
+	for _, f := range e.Files {
+		if !f.valid() || seen[f.ID] {
+			return Envelope{}, "", invalid
+		}
+		seen[f.ID] = true
+	}
+	e.Access = access
 	if wire.External != nil && (json.Unmarshal(wire.External, &e.ExternalAccountID) != nil || strings.TrimSpace(e.ExternalAccountID) == "") {
 		return Envelope{}, "", invalid
 	}
@@ -102,7 +127,7 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 	return e, key, nil
 }
 
-func (v Verifier) verifySignatures(r *http.Request, key, hash string) bool {
+func (v Verifier) verifySignatures(r *http.Request, key, hash string, access FileAccess) bool {
 	required := algorithms(v.Profile)
 	inputs := strings.SplitN(field(r, "Signature-Input"), ", ", 3)
 	sigs := strings.SplitN(field(r, "Signature"), ", ", 3)
@@ -114,11 +139,18 @@ func (v Verifier) verifySignatures(r *http.Request, key, hash string) bool {
 		now = v.Now
 	}
 	ts := now().Unix()
+	pattern := input
+	if access.Token != "" {
+		if !access.valid(ts) {
+			return false
+		}
+		pattern = fileInput
+	}
 	var previousID string
 	for i, alg := range required {
 		label := fmt.Sprintf("sig%d=", i+1)
 		params, ok := strings.CutPrefix(inputs[i], label)
-		m := input.FindStringSubmatch(params)
+		m := pattern.FindStringSubmatch(params)
 		if !ok || m == nil || alg != m[4] || previousID == m[3] {
 			return false
 		}
@@ -140,7 +172,7 @@ func (v Verifier) verifySignatures(r *http.Request, key, hash string) bool {
 		if err != nil || len(raw) != size {
 			return false
 		}
-		base := signatureBase(v.TargetURI, hash, key, params)
+		base := signatureBase(v.TargetURI, hash, key, params, access)
 		if alg == Ed25519 {
 			pk := v.Ed25519Keys[m[3]]
 			if len(pk) != ed25519.PublicKeySize || !ed25519.Verify(pk, base, raw) {

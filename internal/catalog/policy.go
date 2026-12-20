@@ -66,6 +66,14 @@ func (a Action) Evaluate(p Principal, roles []string, payload map[string]any) Ev
 			result.PublicMessage = r.PublicMessage
 		}
 	}
+	// A file manifest always needs human review. Keep negative outcomes.
+	if result.Decision == "approve" && a.FileSchema != nil {
+		if refs, err := a.FileRefs(payload); err != nil || len(refs) > 0 {
+			result.Decision = "manual"
+			result.RuleID = ""
+			result.PublicMessage = ""
+		}
+	}
 	return result
 }
 

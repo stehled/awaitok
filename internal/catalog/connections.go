@@ -9,6 +9,7 @@ import (
 )
 
 type Connection struct {
+	Files              FileLimits `json:"files,omitzero"`
 	Label, Destination string
 	ExternalAccountID  string `json:"external_account_id"`
 	SignatureProfile   string `json:"signature_profile"`

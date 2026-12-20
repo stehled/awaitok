@@ -45,6 +45,9 @@ Prohibitions are checked against the revised payload and original proposer's
 current roles. Treat agent-controlled fields as untrusted. Keep unrestricted
 email actions manual.
 
+A proposal containing [attachments](attachments.md) requires manual review even
+when an approve rule matches. Reject and blocked outcomes keep their precedence.
+
 ## Example
 
 Set rules on note.create to the following array.

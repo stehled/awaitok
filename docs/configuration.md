@@ -131,3 +131,8 @@ The command simulates policy only. A real request still requires permission
 to propose and to use the selected Connection. A caller controls the title
 and could put any content in a Demo note. Use this rule only in the sandbox.
 For general email sending leave rules empty and require manual approval.
+
+## Attachments
+
+See [attachment configuration](attachments.md#configuration) for the optional Files API,
+the `x-awaitok-file` contract annotation and the separate upload and read grants.

@@ -26,6 +26,7 @@ type Management struct {
 	Metrics bool
 }
 type Deployment struct {
+	Files          FileSettings
 	Management     Management
 	Retention      Retention
 	Notifications  map[string]Notification
@@ -46,6 +47,7 @@ type Approval struct {
 }
 
 type Action struct {
+	FileSchema             *fileNode `json:"-"`
 	Retention              Retention `json:"retention,omitzero"`
 	Rules                  []Rule    `json:"rules,omitempty"`
 	Approval               Approval  `json:"approval,omitzero"`
@@ -68,7 +70,7 @@ func Load(path string) (*Deployment, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := Deployment{Management: Management{Listen: DefaultManagement}, Retention: Retention{Payload: 30, Audit: 365, Idempotency: 365, Unresolved: 90}}
+	d := Deployment{Files: defaultFiles(), Management: Management{Listen: DefaultManagement}, Retention: Retention{Payload: 30, Audit: 365, Idempotency: 365, Unresolved: 90}}
 	if err := decode("deployment", b, &d); err != nil {
 		return nil, err
 	}
@@ -76,6 +78,9 @@ func Load(path string) (*Deployment, error) {
 		return nil, fmt.Errorf("invalid management listen address")
 	}
 	if err := d.Access.validate(); err != nil {
+		return nil, err
+	}
+	if err := d.validateFiles(); err != nil {
 		return nil, err
 	}
 	if err := d.validateConnections(); err != nil {
@@ -131,6 +136,9 @@ func Load(path string) (*Deployment, error) {
 		a.Validator, err = compile(a.Definition.InputSchema)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", a.Contract, err)
+		}
+		if err := a.loadFiles(&d); err != nil {
+			return nil, fmt.Errorf("%s: %w", a.Type, err)
 		}
 		if err := a.validateRules(d.Roles); err != nil {
 			return nil, fmt.Errorf("%s: %w", a.Type, err)

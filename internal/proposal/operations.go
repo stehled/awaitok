@@ -73,6 +73,7 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 				return
 			}
 			v := list[0]
+			v.CanReadFiles = canRead(d, p, v.Type, v.Connection)
 			if permission == "history" {
 				if err := loadHistory(&v, ctx, tx); err != nil {
 					http.Error(w, "unavailable", 500)
@@ -150,6 +151,7 @@ func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 		if err := json.Unmarshal(rev.Bytes, &rev.Envelope); err != nil {
 			return err
 		}
+		e.Files = rev.Envelope.Files
 		e.Contract, e.Config, e.Payload = rev.Envelope.ContractSHA256, rev.Envelope.ConfigSHA256, string(rev.Envelope.Payload)
 		v.Events = append(v.Events, e)
 	}

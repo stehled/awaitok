@@ -43,7 +43,7 @@ func (s *Store) Deliver(ctx, active context.Context, d *catalog.Deployment, sign
 		c := d.Connections[v.Envelope.ConnectionID]
 		a := actions[v.Type]
 		activity.Log(slog.LevelInfo, "delivery", "delivery_attempt", slog.String("action_id", v.ID), slog.Int64("revision", v.Revision), slog.Int("attempt", attempt))
-		code, retryAfter := send(active, client, v, c, signers[c.SignatureProfile], seconds(uint64(a.TimeoutSeconds)))
+		code, retryAfter := s.send(active, client, v, c, signers[c.SignatureProfile], seconds(uint64(a.TimeoutSeconds)))
 		state := "delivered"
 		var due int64
 		if code != http.StatusOK && code != http.StatusCreated {
@@ -170,10 +170,21 @@ func (s *Store) claim(ctx context.Context, d *catalog.Deployment, actions map[st
 	return v, attempts + 1, tx.Commit()
 }
 
-func send(ctx context.Context, client *http.Client, v detail, c catalog.Connection, signer webhook.Signer, timeout time.Duration) (int, string) {
+func (s *Store) send(ctx context.Context, client *http.Client, v detail, c catalog.Connection, signer webhook.Signer, timeout time.Duration) (int, string) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := signer.NewRequest(ctx, c.Destination, fmt.Sprintf("%s.%d", v.ID, v.Revision), v.Bytes, time.Now())
+	var access webhook.FileAccess
+	if len(v.Envelope.Files) > 0 {
+		if !c.Files.Enabled {
+			return 0, ""
+		}
+		access = webhook.FileAccess{Token: newToken("akd_"), Expires: time.Now().Unix() + c.Files.TTL}
+		_, err := s.db.ExecContext(ctx, "INSERT INTO file_grants(token_hash,action_id,revision,connection,expires) VALUES(?,?,?,?,?)", digest([]byte(access.Token)), v.ID, v.Revision, v.Envelope.ConnectionID, access.Expires)
+		if err != nil {
+			return 0, ""
+		}
+	}
+	req, err := signer.NewFileRequest(ctx, c.Destination, fmt.Sprintf("%s.%d", v.ID, v.Revision), v.Bytes, time.Now(), access)
 	if err != nil || c.Auth.Apply(req.Header) != nil {
 		return 0, ""
 	}

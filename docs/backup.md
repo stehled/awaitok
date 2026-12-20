@@ -6,7 +6,7 @@ Use a private directory on a filesystem supporting hard links. The command
 takes a consistent SQLite snapshot during writes and publishes the completed
 file with mode 0600. It refuses to overwrite an existing path. Check the exit
 status and protect and encrypt retained copies like the live database.
-Snapshots can contain sensitive payloads even after live retention expires.
+Snapshots can contain sensitive payloads and [attachment bytes](attachments.md) even after live retention expires.
 
 Separately back up deployment.json, pinned contracts and runtime settings.
 Keep signing keys, destination credentials and other referenced secret files

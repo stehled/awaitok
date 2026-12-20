@@ -1,6 +1,9 @@
 package webui
 
-import "time"
+import (
+	"awaitok/pkg/webhook"
+	"time"
+)
 
 type Entry struct {
 	Item
@@ -10,6 +13,9 @@ type Entry struct {
 type Account struct{ ConnectionLabel, ConnectionID, ExternalAccountID, Destination string }
 
 type Action struct {
+	Removable    []webhook.File
+	Files        []webhook.File
+	CanReadFiles bool
 	Item
 	Account                               Account
 	Hash, BlockedRule, CSRF, Confirmation string
@@ -41,6 +47,7 @@ type Editor struct {
 type Change struct{ Path, Before, After string }
 
 type Operation struct {
+	CanReadFiles bool
 	Item
 	Connection, Delivery string
 	Events               []AuditEvent
@@ -51,6 +58,7 @@ type Operation struct {
 }
 
 type AuditEvent struct {
+	Files                                                   []webhook.File
 	Event, Issuer, Subject, Hash, Contract, Config, Payload string
 	Revision, At                                            int64
 }

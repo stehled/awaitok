@@ -30,7 +30,11 @@ func binding(a catalog.Action, id string, c catalog.Connection) (webhook.Envelop
 	}
 	a.Connections = []string{id}
 	a.Retention = catalog.Retention{} // Storage policy does not change the approved operation.
-	config, err := json.Marshal([]any{a, e})
+	parts := []any{a, e}
+	if c.Files.Enabled {
+		parts = append(parts, c.Files, c.Files.Origin)
+	}
+	config, err := json.Marshal(parts)
 	if err != nil {
 		return webhook.Envelope{}, err
 	}
@@ -48,6 +52,7 @@ func (v detail) current(a catalog.Action, d *catalog.Deployment) bool {
 	if err != nil {
 		return false
 	}
+	expected.Files = e.Files
 	expected.ActionID, expected.Revision, expected.Payload = v.ID, v.Revision, e.Payload
 	data, err := json.Marshal(expected)
 	return err == nil && digest(data) == v.Hash

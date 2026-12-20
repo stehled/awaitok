@@ -23,7 +23,15 @@
           <dt>Contract SHA-256</dt><dd><code data-copy>{{.Contract}}</code></dd>
           <dt>Configuration SHA-256</dt><dd><code data-copy>{{.Config}}</code></dd>
         </dl>
-        {{if .Payload}}<pre>{{.Payload}}</pre>{{end}}
+        {{if .Files}}
+ <h3>Attachments</h3>
+ {{$revision := .Revision}}
+ {{range .Files}}
+ <p>{{if $.CanReadFiles}}<a download href="/actions/{{$.ID}}/revisions/{{$revision}}/files/{{.ID}}">{{.Filename}}</a>{{else}}{{.Filename}}{{end}} · {{.ContentType}} · {{.Size}} bytes<br>
+ <code>{{.ID}}</code><br>SHA-256 <code data-copy>{{.SHA256}}</code></p>
+ {{end}}
+ {{end}}
+{{if .Payload}}<pre>{{.Payload}}</pre>{{end}}
       </details>
     </article>
   {{end}}

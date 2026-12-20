@@ -117,6 +117,8 @@ func (s *Store) cleanup(ctx context.Context) error {
 	defer tx.Rollback()
 	now := reviewNow().UnixMilli()
 	for _, q := range []string{
+		`DELETE FROM file_grants WHERE expires<=?/1000`,
+		`DELETE FROM uploads WHERE id IN (SELECT id FROM uploads WHERE action_id IS NULL AND expires<=?/1000 LIMIT 16)`,
 		`UPDATE actions SET status='expired' WHERE id IN (SELECT id FROM actions WHERE status IN ('pending','blocked') AND expires_at<=? LIMIT 64)`,
 		`DELETE FROM audit WHERE id IN (SELECT e.id FROM audit e JOIN actions a ON a.id=e.action_id JOIN retention USING(type) WHERE at<=?-audit_ms LIMIT 64)`,
 		`DELETE FROM delivery_attempts WHERE id IN (SELECT e.id FROM delivery_attempts e JOIN actions a ON a.id=e.action_id JOIN retention USING(type) WHERE started<=?-audit_ms AND (code IS NOT NULL OR NOT EXISTS(SELECT 1 FROM outbox o WHERE o.action_id=a.id AND o.lease_until<>0)) LIMIT 64)`,
@@ -156,6 +158,12 @@ func (s *Store) cleanup(ctx context.Context) error {
 		return err
 	}
 	for id, window := range ids {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM uploads WHERE action_id=?", id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM file_grants WHERE action_id=?", id); err != nil {
+			return err
+		}
 		if legacy {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM unbound_outbox WHERE action_id=?", id); err != nil {
 				return err
@@ -166,7 +174,7 @@ func (s *Store) cleanup(ctx context.Context) error {
 			return err
 		}
 		// Keep the frozen account binding and fingerprints for history authorization.
-		if _, err := tx.ExecContext(ctx, `UPDATE revisions SET envelope=CAST(json_remove(CAST(envelope AS TEXT),'$.payload') AS BLOB) WHERE action_id=?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE revisions SET envelope=CAST(json_remove(CAST(envelope AS TEXT),'$.payload','$.files') AS BLOB) WHERE action_id=?`, id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE actions SET purged=1,completed_at=coalesce(completed_at,unresolved_at+?) WHERE id=?`, window, id); err != nil {

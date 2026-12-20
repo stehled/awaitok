@@ -28,13 +28,19 @@ func digest(body []byte) string {
 	return "sha-256=:" + base64.StdEncoding.EncodeToString(hash[:]) + ":"
 }
 
-func signatureBase(target, hash, key, params string) []byte {
+const fileComponents = `("@method" "@target-uri" "content-type" "content-digest" "idempotency-key" "awaitok-files-token" "awaitok-files-expires")`
+
+func signatureBase(target, hash, key, params string, access FileAccess) []byte {
+	extra := ""
+	if access.Token != "" {
+		extra = fmt.Sprintf("\n\"awaitok-files-token\": %s\n\"awaitok-files-expires\": %d", access.Token, access.Expires)
+	}
 	return fmt.Appendf(nil, `"@method": POST
 "@target-uri": %s
 "content-type": application/json
 "content-digest": %s
-"idempotency-key": %s
-"@signature-params": %s`, target, hash, key, params)
+"idempotency-key": %s%s
+"@signature-params": %s`, target, hash, key, extra, params)
 }
 
 // NewRequest signs the exact approved bytes for one delivery attempt.
@@ -80,12 +86,25 @@ func (s Signer) Validate() error {
 
 // NewRequest signs the approved bytes under the configured profile.
 func (s Signer) NewRequest(ctx context.Context, target, key string, body []byte, now time.Time) (*http.Request, error) {
+	return s.NewFileRequest(ctx, target, key, body, now, FileAccess{})
+}
+
+func (s Signer) NewFileRequest(ctx context.Context, target, key string, body []byte, now time.Time, access FileAccess) (*http.Request, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
+	}
+	covered := components
+	if access != (FileAccess{}) {
+		if !access.valid(now.Unix()) {
+			return nil, invalid
+		}
+		covered = fileComponents
+		req.Header.Set(tokenHeader, access.Token)
+		req.Header.Set(expiryHeader, fmt.Sprint(access.Expires))
 	}
 	hash := digest(body)
 	var inputs, sigs []string
@@ -95,8 +114,8 @@ func (s Signer) NewRequest(ctx context.Context, target, key string, body []byte,
 		if alg == Ed25519 {
 			keyID = s.Ed25519KeyID
 		}
-		params := fmt.Sprintf(`%s;created=%d;expires=%d;keyid="%s";alg="%s"`, components, now.Unix(), now.Unix()+60, keyID, alg)
-		base := signatureBase(target, hash, key, params)
+		params := fmt.Sprintf(`%s;created=%d;expires=%d;keyid="%s";alg="%s"`, covered, now.Unix(), now.Unix()+60, keyID, alg)
+		base := signatureBase(target, hash, key, params, access)
 		var sig []byte
 		if alg == Ed25519 {
 			sig = ed25519.Sign(s.Ed25519Key, base)

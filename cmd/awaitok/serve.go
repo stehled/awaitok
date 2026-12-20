@@ -83,9 +83,7 @@ func serve(path string) error {
 	defer stop()
 	front := server(cfg.MCP, api, reports, "mcp", 4*time.Second, 2*time.Minute)
 	back := server(cfg.UI, review, reports, "review", 8*time.Second, 15*time.Second)
-	activity.Log(slog.LevelInfo, "service", "startup", slog.String("mcp", mcp.Addr().String()), slog.String("ui", ui.Addr().String()), slog.String("management", admin.Addr().String()))
-	defer activity.Log(slog.LevelInfo, "service", "shutdown")
-	results := make(chan error, 6)
+	results := make(chan error, 7)
 	health := &http.Server{Handler: management(ctx, store, d.Management.Metrics), ReadTimeout: 3 * time.Second, WriteTimeout: 4 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(httpDiagnostics{}, "", 0)}
 	defer health.Close()
 	start := func(component string, task func() error) <-chan struct{} {
@@ -102,6 +100,19 @@ func serve(path string) error {
 		}()
 		return done
 	}
+	servers := []*http.Server{front, back}
+	if d.Files.Enabled {
+		l, err := net.Listen("tcp", d.Files.Listen)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = l.Close() }()
+		files := &http.Server{Handler: store.Files(d), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(httpDiagnostics{}, "", 0)}
+		servers = append(servers, files)
+		start("files", func() error { return files.Serve(l) })
+	}
+	activity.Log(slog.LevelInfo, "service", "startup", slog.String("mcp", mcp.Addr().String()), slog.String("ui", ui.Addr().String()), slog.String("management", admin.Addr().String()))
+	defer activity.Log(slog.LevelInfo, "service", "shutdown")
 	retentionDone := start("retention", func() error { return store.Retain(ctx) })
 	notifyDone := start("notification", func() error { return store.Notify(ctx, d) })
 	// Stop claims on signal, but allow a claimed request and its result to drain.
@@ -119,8 +130,8 @@ func serve(path string) error {
 	drain, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	context.AfterFunc(drain, cancelActive)
-	drained := make(chan error, 2)
-	for _, srv := range []*http.Server{front, back} {
+	drained := make(chan error, len(servers))
+	for _, srv := range servers {
 		go func() {
 			drained <- activity.Run(func() error {
 				e := srv.Shutdown(drain)
@@ -134,7 +145,10 @@ func serve(path string) error {
 	<-workerDone
 	<-notifyDone
 	<-retentionDone
-	return errors.Join(err, <-drained, <-drained)
+	for range servers {
+		err = errors.Join(err, <-drained)
+	}
+	return err
 }
 
 func mcpRouter() *http.ServeMux {

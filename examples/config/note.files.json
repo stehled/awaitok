@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "type": "note.create",
+  "description": "Create a local note.",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "minLength": 1
+      },
+      "content": {
+        "type": "string"
+      },
+      "attachments": {
+        "type": "array",
+        "maxItems": 3,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "format": "uuid",
+          "x-awaitok-file": {
+            "contentTypes": [
+              "text/plain"
+            ],
+            "maxBytes": 1048576
+          }
+        }
+      }
+    },
+    "required": [
+      "title",
+      "content"
+    ],
+    "additionalProperties": false
+  }
+}
