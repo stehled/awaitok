@@ -1,35 +1,109 @@
+* { box-sizing: border-box; }
+
 body {
-  max-width: 42rem;
-  margin: auto;
-  padding: 1rem;
-  font: 1rem/1.5 system-ui;
+  margin: 0;
+  font: 1rem/1.5 system-ui, sans-serif;
   color: var(--ink);
   background: var(--background);
   overflow-wrap: anywhere;
 }
 
-a {
+.bar, main {
+  width: min(100% - 2 * var(--gutter), var(--width));
+  margin-inline: auto;
+}
+
+main { padding-block: clamp(1.25rem, 4vw, 3rem) 4rem; }
+a { color: var(--accent); text-underline-offset: .2em; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(1.65rem, 4vw, 2.25rem); letter-spacing: -.04em; line-height: 1.2; }
+h2 { font-size: 1.14rem; letter-spacing: -.02em; }
+h3 { font-size: 1rem; }
+p { margin-block: .6rem 1rem; }
+small, .lead, .meta, article time { color: var(--muted); }
+.lead { margin-bottom: 1.8rem; }
+code, pre { font: .875rem/1.6 ui-monospace, monospace; }
+pre { white-space: pre-wrap; background: var(--background); padding: 1rem; border-radius: 10px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.skip { position: absolute; top: -10rem; padding: 1rem; background: var(--surface); }
+.skip:focus { top: 0; }
+.icon { width: 1.2rem; height: 1.2rem; flex: none; vertical-align: middle; }
+.row, form, .meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem 1rem;
+}
+.row > *, .review > *, .entry > * { min-width: 0; }
+form { justify-content: flex-end; }
+button, .back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  min-height: 48px;
   color: var(--accent);
+  font: inherit;
+  font-size: .95rem;
+  font-weight: 650;
+  text-decoration: none;
 }
-
-pre {
-  white-space: pre-wrap;
+button {
+  background: var(--accent);
+  color: var(--button-ink);
+  border: 1px solid transparent;
+  border-radius: 11px;
+  padding: .65rem 1.2rem;
+  cursor: pointer;
 }
-
-h1 {
-  font-size: 1.55rem;
+.secondary, .reject { border-color: #b7cfc7; color: var(--accent); background: var(--surface); }
+.reject { color: #a12935; border-color: #e9c6c9; }
+button:hover { filter: brightness(.94); }
+.back:hover { text-decoration: underline; }
+header { background: var(--surface); border-bottom: 1px solid var(--border); }
+.bar, nav, nav a, .brand { display: flex; align-items: center; }
+.bar { justify-content: space-between; min-height: 76px; }
+.bar a { text-decoration: none; gap: .5rem; }
+.brand { color: var(--ink); font-size: 1.35rem; font-weight: 750; letter-spacing: -.055em; }
+nav { gap: .4rem; }
+nav a {
+  font-size: .93rem;
+  color: var(--muted);
+  min-height: 44px;
+  padding: .5rem 1rem;
+  border-radius: 10px;
+  font-weight: 600;
+  justify-content: center;
 }
-
-h2 {
-  font-size: 1.15rem;
-  margin-top: 1.5rem;
+nav a:hover, nav a[aria-current] { color: var(--accent); background: var(--soft); }
+@media (max-width: 39rem) {
+  :root { --dock: calc(4.5rem + env(safe-area-inset-bottom)); }
+  body { padding-bottom: var(--dock); }
+  .bar { justify-content: center; min-height: 56px; padding-top: env(safe-area-inset-top); }
+  header nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 3;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: .25rem .5rem calc(.25rem + env(safe-area-inset-bottom));
+    height: var(--dock);
+  }
+  nav { width: 100%; gap: .2rem; }
+  nav a { flex-direction: column; flex: 1; padding-inline: .12rem; font-size: .875rem; }
+  .bar nav a { gap: .3rem; }
+  nav .icon { width: 1rem; }
+  form button { flex: 1; padding-inline: .6rem; }
 }
-
-:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 3px;
+@media (max-height: 30rem) {
+  header nav { position: static; padding: 0; border: 0; }
+  .bar { flex-wrap: wrap; }
+  :root { --dock: 0px; }
+  header nav { height: auto; }
 }
-
-@media (max-width: 30rem) {
-  body { padding: .8rem; }
+@media (prefers-color-scheme: dark) {
+  .reject { color: #ffb1b8; border-color: #884e57; }
+  .secondary { border-color: #54736b; }
+  button:hover { filter: brightness(1.12); }
 }

@@ -1,5 +1,5 @@
 {{define "component.payload"}}
-<h2>Payload</h2>
+<h2>{{template "icon" "file"}}Payload</h2>
 {{if .Raw}}
   {{template "component.fields" .Fields.Children}}
   <details><summary>Raw JSON</summary><pre>{{.Raw}}</pre></details>

@@ -1,4 +1,4 @@
-details[open].editing ~ form {
+main:has(.editing[open]) .decisions {
   display: none;
 }
 
@@ -50,7 +50,7 @@ dialog {
   position: static;
   width: auto;
   margin: 1.5rem 0;
-  background: #fff;
+  background: var(--surface);
   border: 2px solid var(--accent);
   border-radius: .75rem;
   color: inherit;
@@ -58,4 +58,63 @@ dialog {
 
 dialog h2 {
   margin-top: 0;
+}
+
+.meta { justify-content: flex-start; gap: .3rem 1rem; margin-top: .65rem; }
+.identifier { display: block; margin-top: .3rem; }
+.review {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 1rem;
+  margin: 1.4rem 0 1rem;
+}
+.panel h2 .icon { color: var(--accent); margin-right: .55rem; }
+dl { margin: .9rem 0 0; }
+dt { color: var(--muted); font-size: .86rem; font-weight: 550; }
+dd { margin: .15rem 0 .85rem; white-space: pre-wrap; }
+dd:last-child { margin-bottom: var(--dock, 0px); }
+dd dl { margin: 0; padding-left: .8rem; border-left: 2px solid var(--border); }
+.panel details, article details { border-top: 1px solid var(--border); margin-top: 1rem; }
+summary { color: var(--accent); min-height: 46px; }
+.panel .editing { margin-top: .25rem; }
+.editor { padding: 0; }
+.editor label { font-weight: 600; }
+.editor :is(input, textarea, select) { font-weight: 400; min-height: 48px; color: var(--ink); background: var(--surface); }
+.editor button { margin-bottom: 1rem; }
+.decisions {
+  margin-top: 1rem;
+  padding-block: .75rem;
+  background: var(--background);
+}
+.decisions button { min-width: 9rem; }
+@media (max-width: 46rem) {
+  .review { grid-template-columns: 1fr; margin-top: .25rem; align-items: start; }
+  .panel { padding-block: .8rem; }
+  .account dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .65rem; }
+  .account dd { margin: 0; font-size: .92rem; }
+  .decisions button { min-width: 0; }
+  .decisions {
+    position: sticky;
+    bottom: var(--dock, 0px);
+    margin: .4rem calc(-1 * var(--gutter)) 0;
+    padding-inline: var(--gutter);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -4px 16px #163c3408;
+  }
+  main:has(.decisions) { padding-bottom: var(--dock, 0px); }
+  html { scroll-padding-bottom: calc(6rem + var(--dock, 0px)); }
+  dialog form { flex-direction: column; align-items: stretch; }
+}
+
+.editor .warning { margin-bottom: 1rem; }
+.editor [aria-invalid] { outline: 2px solid #c74a59; }
+.due details { font-size: .9rem; }
+.due summary { min-height: 0; color: inherit; }
+@media (prefers-color-scheme: dark) {
+  .diff pre { background: #47252d; border-color: #ef8393; }
+  .diff pre+pre { background: #173c30; border-color: #78d3a9; }
+}
+@media (max-height: 30rem) {
+  .decisions { position: static; }
 }

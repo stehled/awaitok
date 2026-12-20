@@ -173,3 +173,54 @@ func TestReviewReject(t *testing.T) {
 	form.Set("decision", "approve")
 	s.page(t, user, path+"/decision", form, origin, 409)
 }
+
+func TestReviewUntrustedSchemaAndEdits(t *testing.T) {
+	const hostile = `"></textarea></option><img src=x onerror="alert(1)"><script>alert(2)</script>`
+	s := launch(t, func(dir string, d obj) {
+		file := filepath.Join(dir, "note.create.json")
+		data, err := os.ReadFile(file)
+		check(t, err)
+		var contract obj
+		check(t, json.Unmarshal(data, &contract))
+		schema := contract["inputSchema"].(obj)
+		schema["title"] = hostile
+		props := schema["properties"].(obj)
+		props["title"].(obj)["description"] = hostile
+		props["content"] = obj{"type": "string", "title": hostile, "enum": []string{"Hello", hostile}}
+		data, err = json.Marshal(contract)
+		check(t, err)
+		check(t, os.WriteFile(file, data, 0600))
+		a := d["actions"].([]any)[0].(obj)
+		a["sha256"] = fmt.Sprintf("%x", sha256.Sum256(data))
+		a["edit_paths"] = []string{"/title", "/content"}
+	})
+	body, err := json.Marshal(obj{"title": hostile, "content": "Hello"})
+	check(t, err)
+	path := proposeReview(t, s, string(body))
+	user := s.token(t, "human", "demo", nil)
+	page := s.page(t, user, path, nil, "", 200)
+	if !strings.Contains(page, "&lt;/option&gt;") || !strings.Contains(page, "<select") {
+		t.Fatal("missing escaped enum")
+	}
+	form := decisionForm(t, page, "edit")
+	form.Set("edit:/title", hostile+" draft")
+	form.Set("edit:/content", "invalid")
+	failed := s.page(t, user, path+"/decision", form, origin, 422)
+	for _, want := range []string{"draft</textarea>", `aria-invalid="true"`, "Revision not saved", "Discard edits"} {
+		if !strings.Contains(failed, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+	if strings.Contains(failed, `value="approve"`) {
+		t.Fatal("failed edit offered approval")
+	}
+	form.Set("edit:/content", hostile)
+	s.page(t, user, path+"/decision", form, origin, 303)
+	updated := s.page(t, user, path, nil, "", 200)
+	history := s.page(t, user, strings.Replace(path, "/actions/", "/history/", 1), nil, "", 200)
+	for _, html := range []string{page, failed, updated, history} {
+		if strings.Contains(html, "<img") || strings.Contains(html, "<script>") || strings.Count(html, "<script") != 1 || !strings.Contains(html, `<script defer src="/assets/`) {
+			t.Fatal("unexpected markup from untrusted input")
+		}
+	}
+}

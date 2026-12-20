@@ -10,5 +10,7 @@
 !internal/catalog/example/deployment.json.tmpl
 !internal/webui/templates/**/*.html
 !internal/webui/assets/css/*.css
+!internal/webui/assets/js/*.js
+!internal/webui/assets/*.svg
 !pkg/schema/*-v1.json
 !examples/local/executor/executor.go

@@ -1,12 +1,20 @@
 {{define "component.status"}}
-<h1>{{.Type}}</h1>
-{{.ID}}<br>{{.Status}} · Revision {{.Revision}}<br>Due {{.Deadline}}
+<a class="back" href="/">{{template "icon" "back"}}Inbox</a>
+<div class="row"><h1>{{if .Title}}{{.Title}}{{else}}{{.Type}}{{end}}</h1><span class="state" data-state="{{.Status}}">{{.Status}}</span></div>
+<div class="meta">{{if .Title}}<code>{{.Type}}</code>{{end}}<span>Revision {{.Revision}}</span>
+  <span class="due">{{template "icon" "clock"}}<time data-countdown="Due" datetime="{{.Deadline}}">Due {{.Due}}</time></span>
+</div>
+<details class="byline">
+  <summary>Proposed by <bdi>{{.Proposer}}</bdi> · #{{printf "%.8s" .ID}}</summary>
+  <div>Issuer · <bdi>{{.Issuer}}</bdi></div>
+  <div class="identifier">Action ID · <code data-copy>{{.ID}}</code></div>
+</details>
 {{if .BlockedRule}}
-  <p>Cannot evaluate prohibition {{.BlockedRule}}. Supply the missing information or reject this action. If correction is unavailable, submit a new proposal.</p>
+  <p class="warning">Cannot evaluate prohibition {{.BlockedRule}}. Supply the missing information or reject this action. If correction is unavailable, submit a new proposal.</p>
 {{else if eq .Status "blocked"}}
-  <p>The configuration changed. Submit a new proposal for review.</p>
+  <p class="warning">The configuration changed. Submit a new proposal for review.</p>
 {{end}}
 {{if eq .Status "expired"}}
-  <p>The approval deadline has passed. Submit a new proposal for review.</p>
+  <p class="warning">The approval deadline has passed. Submit a new proposal for review.</p>
 {{end}}
 {{end}}

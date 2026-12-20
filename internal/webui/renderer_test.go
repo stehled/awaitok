@@ -2,7 +2,9 @@ package webui
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -24,22 +26,22 @@ func TestEmbeddedPages(t *testing.T) {
 		data any
 		want string
 	}{
-		{InboxPage, Inbox{Items: []Item{item}, Demo: true}, "Create sample proposal"},
+		{InboxPage, List{Items: []Entry{{Item: item, AccountID: "demo"}}, Demo: true}, "Create sample proposal"},
 		{ActionPage, action, "Changes since revision 1"},
 		{ActionPage, Action{Item: item, Confirmation: "nonce", CSRF: "csrf"}, "Confirm approval"},
-		{HistoryPage, []Operation{op}, "/history/abc"},
+		{HistoryPage, List{Items: []Entry{{Item: item}}}, "/history/abc"},
 		{HistoryDetailPage, op, "&lt;script&gt;"},
-		{DeliveriesPage, []Operation{op}, "/delivery/abc"},
+		{DeliveriesPage, List{Items: []Entry{{Item: item}}}, "/delivery/abc"},
 		{DeliveryDetailPage, op, "Resume delivery"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			r.Render(w, tc.name, tc.data)
 			body := w.Body.String()
-			if w.Code != 200 || !strings.Contains(body, tc.want) || !strings.Contains(body, "</html>") || strings.Contains(body, "<script") || strings.Contains(body, "<style") {
+			if w.Code != 200 || !strings.Contains(body, tc.want) || !strings.Contains(body, "</html>") || strings.Count(body, "<script") != 1 || !strings.Contains(body, `<script defer src="/assets/`) || strings.Contains(body, "<style") {
 				t.Fatalf("invalid page %d: %s", w.Code, body)
 			}
-			if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'none'") {
+			if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src '"+r.assets.integrity+"'") {
 				t.Fatal(w.Header())
 			}
 		})
@@ -52,7 +54,7 @@ func TestAssetURLs(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := httptest.NewRecorder()
-	r.Render(page, InboxPage, Inbox{})
+	r.Render(page, InboxPage, List{})
 	links := regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)"`).FindAllStringSubmatch(page.Body.String(), -1)
 	if len(links) != 4 {
 		t.Fatalf("stylesheet links: %v", links)
@@ -86,5 +88,42 @@ func TestRenderErrorDoesNotWritePartialHTML(t *testing.T) {
 	r.Render(w, ActionPage, struct{}{})
 	if w.Code != 500 || w.Body.String() != "page unavailable\n" {
 		t.Fatalf("%d: %q", w.Code, w.Body.String())
+	}
+}
+
+func TestListFiltersAndPagination(t *testing.T) {
+	rows := make([]Entry, 27)
+	for i := range rows {
+		rows[i] = Entry{Item: Item{ID: fmt.Sprint(i), Type: "note.create", Status: "pending"}, AccountID: "local"}
+	}
+	rows[0].Status = "blocked"
+	list := NewList("/", map[string][]string{"status": {"pending"}, "page": {"2"}}, rows)
+	if list.Total != 26 || len(list.Items) != 1 || list.Items[0].ID != "26" || list.Previous != "/?page=1&status=pending" || list.Next != "" {
+		t.Fatal(list)
+	}
+	empty := NewList("/", map[string][]string{"account": {"private"}}, rows)
+	if empty.Total != 0 || len(empty.Filters[1].Options) != 1 {
+		t.Fatal(empty)
+	}
+}
+
+func TestScriptIntegrity(t *testing.T) {
+	r, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := httptest.NewRecorder()
+	r.Render(page, InboxPage, List{})
+	path, err := r.assets.url("js/ui.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	r.Assets().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+	sum := sha256.Sum256(w.Body.Bytes())
+	integrity := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+	csp := page.Header().Get("Content-Security-Policy")
+	if w.Code != 200 || !strings.Contains(html.UnescapeString(page.Body.String()), `integrity="`+integrity+`"`) || !strings.Contains(csp, "script-src '"+integrity+"';") || strings.Contains(csp, "unsafe-") {
+		t.Fatal(csp)
 	}
 }

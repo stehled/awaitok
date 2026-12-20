@@ -1,0 +1,29 @@
+{{define "component.filters"}}
+{{if or .Filtered (gt .Total 1)}}
+<details class="filters"{{if .Filtered}} open{{end}}>
+  <summary>Filters{{if .Filtered}} · {{.Total}} matching{{end}}</summary>
+  <form method="get" action="{{.Path}}">
+    {{range .Filters}}
+    <label>{{.Label}}
+      <select name="{{.Name}}">
+        <option value="">All</option>
+        {{$current := .Value}}
+        {{range .Options}}<option value="{{.}}"{{if eq . $current}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </label>
+    {{end}}
+    <button>Apply</button><a class="back" href="{{.Path}}">Reset</a>
+  </form>
+</details>
+{{end}}
+{{end}}
+
+{{define "component.pagination"}}
+{{if gt .Pages 1}}
+<div class="row">
+  {{if .Previous}}<a class="back" rel="prev" href="{{.Previous}}">Previous</a>{{end}}
+  <span>Page {{.Page}} of {{.Pages}}</span>
+  {{if .Next}}<a class="back" rel="next" href="{{.Next}}">Next</a>{{end}}
+</div>
+{{end}}
+{{end}}

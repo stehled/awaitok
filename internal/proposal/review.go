@@ -36,11 +36,13 @@ type detail struct {
 	Envelope    webhook.Envelope
 }
 
-// Keep the raw envelope and proposer identity out of the template.
+// Keep the raw envelope out of the template.
 func (v detail) page() webui.Action {
 	return webui.Action{
 		Item:        webui.Item(v.item),
 		Hash:        v.Hash,
+		Proposer:    v.Proposer.Subject,
+		Issuer:      v.Proposer.Issuer,
 		BlockedRule: v.BlockedRule,
 		Account: webui.Account{
 			ConnectionLabel:   v.Envelope.ConnectionLabel,
@@ -98,7 +100,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		rows, err := s.db.QueryContext(r.Context(), `SELECT id,type,status,current_revision,expires_at,
+		rows, err := s.db.QueryContext(r.Context(), `SELECT id,type,status,current_revision,expires_at,issuer,subject,
  COALESCE(json_extract(CAST(envelope AS TEXT),'$.connection_id'),'')
  FROM actions JOIN revisions ON action_id=id AND revision=current_revision WHERE status IN ('pending','blocked') AND expires_at>? ORDER BY expires_at,id`, reviewNow().UnixMilli())
 		if err != nil {
@@ -106,15 +108,16 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			return
 		}
 		defer rows.Close()
-		var list []webui.Item
+		var list []webui.Entry
 		for rows.Next() {
-			var i webui.Item
+			var i webui.Entry
 			var account string
-			if err := rows.Scan(&i.ID, &i.Type, &i.Status, &i.Revision, &i.Expires, &account); err != nil {
+			if err := rows.Scan(&i.ID, &i.Type, &i.Status, &i.Revision, &i.Expires, &i.Issuer, &i.Proposer, &account); err != nil {
 				http.Error(w, "inbox unavailable", 500)
 				return
 			}
 			if _, ok := allowed[actionConnection{i.Type, account}]; ok {
+				i.AccountID = account
 				list = append(list, i)
 			}
 		}
@@ -122,7 +125,14 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Error(w, "inbox unavailable", 500)
 			return
 		}
-		pages.Render(w, webui.InboxPage, webui.Inbox{Items: list, Demo: d.Access.Demo})
+		page := webui.NewList("/", r.URL.Query(), list)
+		page.Demo = d.Access.Demo
+		if r.Method == http.MethodHead {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Inbox-Version", page.Fingerprint())
+			return
+		}
+		pages.Render(w, webui.InboxPage, page)
 	})
 	mux.HandleFunc("GET /actions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := verify(r)
@@ -228,7 +238,15 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 		case op == "edit":
 			fields, err := saveEdit(ctx, tx, p, view, a, roles, f)
 			if len(fields) > 0 {
-				http.Error(w, fields[0].Pointer+" "+fields[0].Reason, 422)
+				page := view.page()
+				page.CSRF = token(r, view)
+				if err := view.prepare(ctx, tx, a, &page); err != nil {
+					http.Error(w, "edit unavailable", 500)
+					return
+				}
+				tx.Rollback()
+				restoreEdit(&page, f, fields)
+				pages.RenderStatus(w, webui.ActionPage, page, http.StatusUnprocessableEntity)
 				return
 			}
 			if err != nil || tx.Commit() != nil {

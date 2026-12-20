@@ -1,17 +1,21 @@
 {{define "page.history"}}
 {{template "layout.header" "History"}}
-<main>
+<main id="content">
   <h1>History</h1>
-  {{range .}}
-    <article>
-      <div class="row">
-        <a href="/history/{{.ID}}">{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br><small>{{.ID}}</small></a>
-        <span class="state">{{.Status}}</span>
-      </div>
-    </article>
+  <p class="lead">Open an action to inspect its revisions and decisions.</p>
+  {{template "component.filters" .}}
+  {{range .Items}}
+    <a class="entry log" href="/history/{{.ID}}">
+      <span class="tile">{{template "icon" "history"}}</span>
+      <span class="identity"><strong>{{.Type}}</strong><span>{{.AccountID}} · Revision {{.Revision}}</span></span>
+      <span class="state" data-state="{{.Status}}">{{.Status}}</span>
+      <small>{{.ID}}</small>
+      {{template "icon" "next"}}
+    </a>
   {{else}}
-    No actions to show.
+    <p class="panel">No actions to show.</p>
   {{end}}
+  {{template "component.pagination" .}}
 </main>
 {{template "layout.footer"}}
 {{end}}

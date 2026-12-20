@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{{.}} · AwaitOK</title>
   <link rel="stylesheet" href="{{asset "css/variables.css"}}">
   <link rel="stylesheet" href="{{asset "css/base.css"}}">
   <link rel="stylesheet" href="{{asset "css/components.css"}}">
   <link rel="stylesheet" href="{{asset "css/review.css"}}">
+  <link rel="manifest" href="/assets/app.webmanifest" crossorigin="use-credentials">
+  <script defer src="{{asset "js/ui.js"}}" integrity="{{integrity}}"></script>
 </head>
 <body>
-{{template "component.navigation"}}
+{{template "component.navigation" .}}
 {{end}}
 
 {{define "layout.footer"}}

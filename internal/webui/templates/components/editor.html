@@ -1,19 +1,28 @@
 {{define "component.editor"}}
-<details class="editing">
+<details class="editing"{{if .Invalid}} open{{end}}>
   <summary>Edit payload</summary>
   <form class="editor" method="post" action="/actions/{{.ID}}/decision">
     {{template "component.version" .}}
-    {{range .Editors}}
-      <label>{{.Path}}
+    {{if .Invalid}}
+      <div class="warning" role="alert" tabindex="-1" autofocus>
+        <strong>Revision not saved</strong>
+        {{range .Errors}}<p>{{.}}</p>{{end}}
+        <a href="/actions/{{.ID}}">Discard edits</a>
+      </div>
+    {{end}}
+    {{range $index, $field := .Editors}}
+      <label>{{if .Label}}{{.Label}} · {{end}}{{.Path}}
+        {{if .Hint}}<small class="hint">{{.Hint}}</small>{{end}}
+        {{if .Error}}<span class="problem" id="error-{{$index}}">{{.Error}}</span>{{end}}
         {{if .Options}}
-          <select name="edit:{{.Path}}">
+          <select name="edit:{{.Path}}"{{if .Error}} aria-invalid="true" aria-describedby="error-{{$index}}"{{end}}>
             {{$current := .Value}}
             {{range .Options}}<option value="{{.}}"{{if eq . $current}} selected{{end}}>{{.}}</option>{{end}}
           </select>
         {{else if .InputMode}}
-          <input type="text" inputmode="{{.InputMode}}" name="edit:{{.Path}}" value="{{.Value}}">
+          <input type="text" inputmode="{{.InputMode}}" name="edit:{{.Path}}"{{if .Error}} aria-invalid="true" aria-describedby="error-{{$index}}"{{end}} value="{{.Value}}">
         {{else}}
-          {{if .JSON}} (JSON){{end}}<textarea rows="3" name="edit:{{.Path}}">
+          {{if .JSON}} (JSON){{end}}<textarea rows="3" name="edit:{{.Path}}"{{if .Error}} aria-invalid="true" aria-describedby="error-{{$index}}"{{end}}>
 {{.Value}}</textarea>
         {{end}}
       </label>

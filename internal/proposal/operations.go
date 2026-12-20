@@ -66,7 +66,14 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 			}
 			if id == "" {
 				tx.Rollback()
-				pages.Render(w, route.list, list)
+				rows := make([]webui.Entry, 0, len(list))
+				for _, op := range list {
+					if permission == "retry" {
+						op.Status = op.Delivery
+					}
+					rows = append(rows, webui.Entry{Item: op.Item, AccountID: op.Connection})
+				}
+				pages.Render(w, route.list, webui.NewList(path, r.URL.Query(), rows))
 				return
 			}
 			if len(list) == 0 {
