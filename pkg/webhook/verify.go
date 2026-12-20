@@ -128,23 +128,31 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 }
 
 func (v Verifier) verifySignatures(r *http.Request, key, hash string, access FileAccess) bool {
-	required := algorithms(v.Profile)
-	inputs := strings.SplitN(field(r, "Signature-Input"), ", ", 3)
-	sigs := strings.SplitN(field(r, "Signature"), ", ", 3)
-	if required == nil || len(inputs) != len(required) || len(sigs) != len(required) {
-		return false
-	}
-	now := time.Now
-	if v.Now != nil {
-		now = v.Now
-	}
-	ts := now().Unix()
+	ts := v.unixTime()
 	pattern := input
 	if access.Token != "" {
 		if !access.valid(ts) {
 			return false
 		}
 		pattern = fileInput
+	}
+	return v.verifyFields(r, pattern, ts, func(params string) []byte { return signatureBase(v.TargetURI, hash, key, params, access) })
+}
+
+func (v Verifier) unixTime() int64 {
+	now := time.Now
+	if v.Now != nil {
+		now = v.Now
+	}
+	return now().Unix()
+}
+
+func (v Verifier) verifyFields(r *http.Request, pattern *regexp.Regexp, ts int64, baseFor func(string) []byte) bool {
+	required := algorithms(v.Profile)
+	inputs := strings.SplitN(field(r, "Signature-Input"), ", ", 3)
+	sigs := strings.SplitN(field(r, "Signature"), ", ", 3)
+	if required == nil || len(inputs) != len(required) || len(sigs) != len(required) {
+		return false
 	}
 	var previousID string
 	for i, alg := range required {
@@ -172,7 +180,7 @@ func (v Verifier) verifySignatures(r *http.Request, key, hash string, access Fil
 		if err != nil || len(raw) != size {
 			return false
 		}
-		base := signatureBase(v.TargetURI, hash, key, params, access)
+		base := baseFor(params)
 		if alg == Ed25519 {
 			pk := v.Ed25519Keys[m[3]]
 			if len(pk) != ed25519.PublicKeySize || !ed25519.Verify(pk, base, raw) {

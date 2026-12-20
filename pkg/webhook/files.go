@@ -43,6 +43,15 @@ func (f File) valid() bool {
 // Download streams one verified manifest member into staging storage. Only
 // publish the bytes after a nil error. Supply the origin from local config.
 func (e Envelope) Download(ctx context.Context, origin, id string, dst io.Writer) error {
+	return e.download(ctx, origin, id, dst, nil)
+}
+
+// DownloadSigned requires a local executor key. It never retries unsigned.
+func (e Envelope) DownloadSigned(ctx context.Context, origin, id string, dst io.Writer, signer Signer) error {
+	return e.download(ctx, origin, id, dst, &signer)
+}
+
+func (e Envelope) download(ctx context.Context, origin, id string, dst io.Writer, signer *Signer) error {
 	u, err := url.Parse(origin)
 	if err != nil || u.Hostname() == "" || u.User != nil || origin != u.Scheme+"://"+u.Host ||
 		u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") || !e.Access.valid(time.Now().Unix()) {
@@ -58,6 +67,11 @@ func (e Envelope) Download(ctx context.Context, origin, id string, dst io.Writer
 			return err
 		}
 		req.Header.Set("Authorization", "Bearer "+e.Access.Token)
+		if signer != nil {
+			if err := signer.SignDownload(req, time.Now()); err != nil {
+				return err
+			}
+		}
 		client := http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		res, err := client.Do(req)
 		if err != nil {

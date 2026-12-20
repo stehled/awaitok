@@ -187,13 +187,8 @@ func (s *Store) download(w http.ResponseWriter, r *http.Request, d *catalog.Depl
 		return
 	}
 	if verify == nil {
-		var ok int
 		view := detail{item: item{ID: id, Revision: revision}, Hash: hash, Bytes: raw, Envelope: e}
-		if status != "approved" || current != revision || !view.current(actionsByType(d)[kind], d) {
-			http.NotFound(w, r)
-			return
-		}
-		if s.db.QueryRowContext(ctx, `SELECT 1 FROM file_grants WHERE token_hash=? AND action_id=? AND revision=? AND connection=? AND expires>?`, bearer(r, "akd_"), id, revision, conn, time.Now().Unix()).Scan(&ok) != nil {
+		if status != "approved" || current != revision || !view.current(actionsByType(d)[kind], d) || !s.authorizeDownload(r, d.Connections[conn], e) {
 			http.NotFound(w, r)
 			return
 		}
@@ -226,4 +221,40 @@ func (s *Store) download(w http.ResponseWriter, r *http.Request, d *catalog.Depl
 		return
 	}
 	http.NotFound(w, r)
+}
+
+// Verify the grant before public-key work. A unique insert claims the proof
+// across simultaneous readers and process restarts before any bytes are sent.
+func (s *Store) authorizeDownload(r *http.Request, c catalog.Connection, e webhook.Envelope) bool {
+	auth := c.ExecutorAuth
+	token := bearer(r, "akd_")
+	var expires int64
+	err := s.db.QueryRowContext(r.Context(), `SELECT expires FROM file_grants
+ WHERE token_hash=? AND action_id=? AND revision=? AND connection=? AND executor_pin=? AND expires>?`,
+		token, e.ActionID, e.Revision, e.ConnectionID, auth.Fingerprint, time.Now().Unix()).Scan(&expires)
+	if err != nil {
+		return false
+	}
+	switch auth.Mode {
+	case "", "bearer":
+		return true
+	case "signature":
+		if auth.Fingerprint == "" {
+			return false
+		}
+		verifier := auth.Verifier
+		verifier.TargetURI = c.Files.Origin + r.URL.RequestURI()
+		nonce, until, err := verifier.VerifyDownload(r)
+		if err != nil {
+			return false
+		}
+		now := time.Now().Unix()
+		if now >= until || now >= expires {
+			return false
+		}
+		_, err = s.db.ExecContext(r.Context(), "INSERT INTO download_nonces(executor_pin,nonce,expires) VALUES(?,?,?)", auth.Fingerprint, nonce, until)
+		return err == nil
+	default:
+		return false
+	}
 }

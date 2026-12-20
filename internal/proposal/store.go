@@ -67,7 +67,7 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	if version > 6 {
+	if version > 7 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if _, err := tx.Exec(schema); err != nil {
@@ -101,6 +101,14 @@ func migrate(db *sql.DB) error {
 	}
 	if version < 6 {
 		if _, err := tx.Exec(fileTables); err != nil {
+			return err
+		}
+	}
+	if version < 7 {
+		if _, err := tx.Exec(`ALTER TABLE file_grants ADD COLUMN executor_pin TEXT NOT NULL DEFAULT '';
+ CREATE TABLE download_nonces(executor_pin TEXT NOT NULL,nonce TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(executor_pin,nonce)) WITHOUT ROWID;
+ CREATE INDEX download_nonce_expiry ON download_nonces(expires);
+ PRAGMA user_version=7;`); err != nil {
 			return err
 		}
 	}

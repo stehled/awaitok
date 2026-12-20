@@ -94,6 +94,9 @@ func Load(path string) (*Deployment, error) {
 		return nil, err
 	}
 	defer root.Close()
+	if err := d.loadExecutorKeys(root); err != nil {
+		return nil, err
+	}
 	tools := map[string]bool{}
 	for i := range d.Actions {
 		a := &d.Actions[i]

@@ -19,6 +19,15 @@ import (
 )
 
 func TestAttachmentDelivery(t *testing.T) {
+	t.Run("bearer", func(t *testing.T) { attachmentDelivery(t, nil) })
+	t.Run("signature", func(t *testing.T) {
+		key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+		check(t, err)
+		attachmentDelivery(t, &webhook.Signer{Profile: webhook.MLDSA44, MLDSAKeyID: "executor-1", MLDSAKey: key})
+	})
+}
+
+func attachmentDelivery(t *testing.T, signer *webhook.Signer) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	check(t, err)
 	addr := listener.Addr().String()
@@ -63,6 +72,10 @@ func TestAttachmentDelivery(t *testing.T) {
 		d["files"] = obj{"enabled": true, "listen": addr, "public_base_url": base, "allowed_content_types": []string{"text/plain"}, "max_storage_bytes": 10485760, "upload": obj{"max_file_bytes": 1048576, "max_user_bytes": 5242880}, "grants": obj{"upload": []string{"operator"}}}
 		c := d["connections"].(obj)["local"].(obj)
 		c["destination"] = verifier.TargetURI
+		if signer != nil {
+			check(t, os.WriteFile(filepath.Join(dir, "executor.pub"), signer.MLDSAKey.PublicKey().Bytes(), 0600))
+			c["executor_auth"] = obj{"mode": "signature", "profile": "ml-dsa-44", "ml_dsa_44": obj{"key_id": signer.MLDSAKeyID, "public_key_file": "executor.pub"}}
+		}
 		c["files"] = obj{"enabled": true, "max_files": 3, "max_total_bytes": 3145728}
 		a := d["actions"].([]any)[0].(obj)
 		for _, x := range []obj{a, c} {
@@ -158,7 +171,14 @@ func TestAttachmentDelivery(t *testing.T) {
 	}
 	for _, e := range []webhook.Envelope{first, second} {
 		var data bytes.Buffer
-		check(t, e.Download(t.Context(), base, file.ID, &data))
+		if signer != nil {
+			if err := e.Download(t.Context(), base, file.ID, io.Discard); err == nil {
+				t.Fatal("accepted token alone")
+			}
+			check(t, e.DownloadSigned(t.Context(), base, file.ID, &data, *signer))
+		} else {
+			check(t, e.Download(t.Context(), base, file.ID, &data))
+		}
 		if data.String() != content {
 			t.Fatal("invalid download")
 		}
@@ -167,6 +187,9 @@ func TestAttachmentDelivery(t *testing.T) {
 		req, err := http.NewRequest(http.MethodGet, base+"/v1"+endpoint, nil)
 		check(t, err)
 		req.Header.Set("Authorization", "Bearer "+second.Access.Token)
+		if signer != nil {
+			check(t, signer.SignDownload(req, time.Now()))
+		}
 		resp, err := http.DefaultClient.Do(req)
 		check(t, err)
 		check(t, resp.Body.Close())
@@ -179,6 +202,9 @@ func TestAttachmentDelivery(t *testing.T) {
 	check(t, err)
 	req.Header.Set("Authorization", "Bearer "+second.Access.Token)
 	req.Header.Set("Range", "bytes=262140-262149")
+	if signer != nil {
+		check(t, signer.SignDownload(req, time.Now()))
+	}
 	client := http.Client{Timeout: 3 * time.Second}
 	resp, err := client.Do(req)
 	check(t, err)
@@ -187,5 +213,13 @@ func TestAttachmentDelivery(t *testing.T) {
 	check(t, err)
 	if resp.StatusCode != http.StatusPartialContent || string(part) != content[262140:262150] {
 		t.Fatal("range across blocks")
+	}
+	if signer != nil {
+		replay, err := client.Do(req.Clone(t.Context()))
+		check(t, err)
+		check(t, replay.Body.Close())
+		if replay.StatusCode != http.StatusNotFound {
+			t.Fatal("accepted replayed executor signature")
+		}
 	}
 }

@@ -107,6 +107,18 @@ func (s Signer) NewFileRequest(ctx context.Context, target, key string, body []b
 		req.Header.Set(expiryHeader, fmt.Sprint(access.Expires))
 	}
 	hash := digest(body)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Digest", hash)
+	req.Header.Set("Idempotency-Key", key)
+	err = s.sign(req, covered, now, "", func(params string) []byte { return signatureBase(target, hash, key, params, access) })
+	if err != nil {
+		return nil, err
+	}
+	return req, nil
+}
+
+// sign uses the same profile and signature ordering for both directions.
+func (s Signer) sign(req *http.Request, covered string, now time.Time, extra string, baseFor func(string) []byte) error {
 	var inputs, sigs []string
 	for i, alg := range algorithms(s.Profile) {
 		label := fmt.Sprintf("sig%d=", i+1)
@@ -115,23 +127,22 @@ func (s Signer) NewFileRequest(ctx context.Context, target, key string, body []b
 			keyID = s.Ed25519KeyID
 		}
 		params := fmt.Sprintf(`%s;created=%d;expires=%d;keyid="%s";alg="%s"`, covered, now.Unix(), now.Unix()+60, keyID, alg)
-		base := signatureBase(target, hash, key, params, access)
+		params += extra
+		base := baseFor(params)
 		var sig []byte
+		var err error
 		if alg == Ed25519 {
 			sig = ed25519.Sign(s.Ed25519Key, base)
 		} else {
 			sig, err = s.MLDSAKey.Sign(nil, base, nil)
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		inputs = append(inputs, label+params)
 		sigs = append(sigs, label+":"+base64.StdEncoding.EncodeToString(sig)+":")
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Content-Digest", hash)
-	req.Header.Set("Idempotency-Key", key)
 	req.Header.Set("Signature-Input", strings.Join(inputs, ", "))
 	req.Header.Set("Signature", strings.Join(sigs, ", "))
-	return req, nil
+	return nil
 }

@@ -201,6 +201,8 @@ AwaitOK uses different keys for identity and delivery. A gateway signs a claim a
 
 For [attachments](attachments.md), MCP carries UUIDs. AwaitOK computes SHA-256 while receiving the raw upload. A revision binds the ordered file manifest, including byte lengths and hashes, to the payload and Connection. Reviewers can remove files only on granted paths. Removing a file creates a pending revision. Each webhook attempt signs a fresh download capability and its expiry alongside the stable body digest. The executor verifies each downloaded file against the approved manifest before committing the effect.
 
+A Connection can require [executor signatures](attachments.md#executor-signatures) on downloads. AwaitOK binds the access grant to the fingerprint of the configured executor public keys. The executor proves possession of the corresponding private keys on each request. The signature covers the token, method, target URI and optional byte range. SQLite records a one-time nonce to prevent replay across restarts.
+
 ### Signing one attempt
 
 The envelope carries the action ID, revision, type, contract and configuration fingerprints, payload, Connection details, destination and authentication profile. Secret values stay outside the envelope. A change to the selected destination must not redirect an existing approval. The configuration fingerprint excludes retention settings and credential values, so it cannot detect every operational change.

@@ -33,6 +33,9 @@ func binding(a catalog.Action, id string, c catalog.Connection) (webhook.Envelop
 	parts := []any{a, e}
 	if c.Files.Enabled {
 		parts = append(parts, c.Files, c.Files.Origin)
+		if c.ExecutorAuth.Mode == "signature" {
+			parts = append(parts, c.ExecutorAuth.Fingerprint)
+		}
 	}
 	config, err := json.Marshal(parts)
 	if err != nil {

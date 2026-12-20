@@ -179,7 +179,7 @@ func (s *Store) send(ctx context.Context, client *http.Client, v detail, c catal
 			return 0, ""
 		}
 		access = webhook.FileAccess{Token: newToken("akd_"), Expires: time.Now().Unix() + c.Files.TTL}
-		_, err := s.db.ExecContext(ctx, "INSERT INTO file_grants(token_hash,action_id,revision,connection,expires) VALUES(?,?,?,?,?)", digest([]byte(access.Token)), v.ID, v.Revision, v.Envelope.ConnectionID, access.Expires)
+		_, err := s.db.ExecContext(ctx, "INSERT INTO file_grants(token_hash,action_id,revision,connection,expires,executor_pin) VALUES(?,?,?,?,?,?)", digest([]byte(access.Token)), v.ID, v.Revision, v.Envelope.ConnectionID, access.Expires, c.ExecutorAuth.Fingerprint)
 		if err != nil {
 			return 0, ""
 		}

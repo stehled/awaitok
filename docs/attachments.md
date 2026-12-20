@@ -31,7 +31,7 @@ go run ./cmd/awaitok validate examples/config/files.json
 Replace the example hosts, identity settings, public keys, signing key path and
 destination before serving. Keep one replica per SQLite volume. Forward
 `https://files.example.org/v1/` to the optional listener at `127.0.0.1:8083`.
-Preserve the Host, Authorization, Content-Length, If-None-Match and Range headers.
+Preserve Host, Authorization, Content-Length, If-None-Match, Range, Signature and Signature-Input.
 Use a dedicated HTTPS origin. A local test can use HTTP with a numeric loopback
 host and port matching the listener. For containers, set a private network
 listener and route through the proxy. Keep MCP and UI on their own gateways.
@@ -234,6 +234,9 @@ and extend each signature's covered components in exactly this order.
 "@signature-params": ("@method" "@target-uri" "content-type" "content-digest" "idempotency-key" "awaitok-files-token" "awaitok-files-expires");created=C;expires=E;keyid="ID";alg="ALG"
 ```
 
+The webhook signature authenticates AwaitOK to the executor. To require the
+executor to authenticate downloads too, enable [executor signatures](#executor-signatures).
+
 The webhook signature lasts 60 seconds. The download token has a separate
 expiry and covers one action, revision and Connection. Each retry issues a
 fresh token. Earlier grants can remain valid until their own deadlines.
@@ -263,3 +266,107 @@ download grant on an existing job without repeating its effect. For
 asynchronous work, persist the job and protect the token before returning
 success. There is no independent token refresh endpoint. If queue latency
 could exceed the grant lifetime, finish staging before acknowledging.
+
+## Executor signatures
+
+The default `executor_auth` mode is `bearer`. Anyone with a valid download
+token can read its approved files until expiry. For sensitive files choose
+`signature` on the Connection. A token then authorizes one approved revision
+and the executor must prove possession of its own private key for each read.
+The approval UI and the agent's upload flow keep their existing credentials.
+
+```mermaid
+sequenceDiagram
+    participant A as AwaitOK
+    participant E as Executor
+    participant S as SQLite
+    A->>S: Save token hash, executor key fingerprint and scope
+    A->>E: POST signed by AwaitOK with temporary token
+    E->>E: Verify webhook and persist job
+    E-->>A: HTTP 200 or 201
+    E->>A: GET with token and executor signature
+    A->>A: Check grant, manifest and signature
+    A->>S: Claim unique nonce for this key fingerprint
+    S-->>A: First use
+    A-->>E: File bytes
+    E->>E: Verify size and SHA-256
+```
+
+Generate a separate key pair on the executor host with the AwaitOK CLI.
+
+```sh
+awaitok keygen --alg ml-dsa-44 executor.key executor.pub
+```
+
+Keep `executor.key` on the executor. Transfer the raw public key through
+a trusted channel to `keys/executor.pub` under the deployment directory.
+Mount it read-only. Merge the [example object](../examples/config/executor-auth.json)
+as `connections.local.executor_auth` into [files.json](../examples/config/files.json).
+
+```json
+{
+  "mode": "signature",
+  "profile": "ml-dsa-44",
+  "ml_dsa_44": {
+    "key_id": "executor-1",
+    "public_key_file": "keys/executor.pub"
+  }
+}
+```
+
+For `ed25519`, use the `ed25519` object with the same fields and generate the
+key with `--alg ed25519`. For `hybrid`, supply both objects with distinct IDs
+and independent keys. Both signatures must verify. Run `awaitok validate` with
+the deployment path. Missing key files and incompatible key lengths stop startup.
+Keep the executor's private keys separate from AwaitOK's webhook signing keys.
+
+The Connection fingerprint includes the executor profile, key IDs and public
+key material. Changing the mode or rotating a key invalidates earlier grants
+and changes the binding for outstanding actions on that Connection. Drain
+pending reviews and deliveries before rotating, or submit new proposals.
+A signing failure never triggers a fallback to bearer mode.
+
+### Sign a download in Go
+
+After verifying the webhook and authorizing the account, construct a
+`webhook.Signer` with the executor's private key. This example uses Go's
+`crypto/mldsa` and the raw seed produced by the CLI.
+
+```go
+key, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), seed)
+if err != nil {
+    return err
+}
+signer := webhook.Signer{
+    Profile: webhook.MLDSA44,
+    MLDSAKeyID: "executor-1",
+    MLDSAKey: key,
+}
+return envelope.DownloadSigned(ctx, configuredOrigin, file.ID, staging, signer)
+```
+
+For a HEAD or Range request, set Authorization and Range first, then call
+`signer.SignDownload(req, time.Now())`. Send it only to the pinned origin.
+Disable redirects. Every retry needs a fresh signature and nonce.
+
+### Wire format for other executors
+
+Use [HTTP Message Signatures](https://www.rfc-editor.org/rfc/rfc9421.html)
+with the [webhook algorithm and signature ordering](webhook.md#signed-request).
+For a full download use this signature base with LF separators and no final LF.
+
+```text
+"@method": GET
+"@target-uri": https://files.example.org/v1/actions/ACTION/revisions/REV/files/FILE
+"authorization": Bearer akd_TOKEN
+"@signature-params": ("@method" "@target-uri" "authorization");created=C;expires=E;keyid="executor-1";alg="ml-dsa-44";nonce="NONCE"
+```
+
+Use the actual method for HEAD. For a partial request add the `"range"`
+line after `"authorization"` and append `"range"` to the component list.
+Use Unix seconds with E = C + 60. Encode 24 fresh random bytes as 32
+unpadded base64url characters for NONCE. Hybrid signatures share the same
+timestamps and nonce. AwaitOK atomically records the nonce before returning
+bytes and rejects repeat use even across restarts. The signature window
+does not extend the token lifetime. Protect the entire request with HTTPS
+and redact signed request headers from logs.

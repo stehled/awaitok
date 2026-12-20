@@ -124,7 +124,7 @@ func TestDeliveredFileRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 		if tc.grant {
-			if _, err = s.db.Exec("INSERT INTO file_grants VALUES('hash',?,1,'local',?)", tc.id, now/1000+60); err != nil {
+			if _, err = s.db.Exec("INSERT INTO file_grants(token_hash,action_id,revision,connection,expires) VALUES('hash',?,1,'local',?)", tc.id, now/1000+60); err != nil {
 				t.Fatal(err)
 			}
 		}

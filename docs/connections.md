@@ -123,3 +123,9 @@ before returning 201. A matching replay returns 200. Conflicting bytes
 or a changed account under the same key return 409. Keep records for the
 entire retry window. `Notes()` exposes all local accounts for test inspection
 only.
+
+## Authenticate an executor downloading files
+
+Set [`executor_auth`](attachments.md#executor-signatures) on the Connection
+to require a signed GET or HEAD alongside the download token. The existing
+`auth` and `signature_profile` fields apply to the outbound webhook.

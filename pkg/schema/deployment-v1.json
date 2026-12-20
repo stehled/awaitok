@@ -402,11 +402,42 @@
       "type": "array", "minItems": 1, "uniqueItems": true,
       "items": {"type": "string", "minLength": 1}
     },
+    "executorKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key_id", "public_key_file"],
+      "properties": {
+        "key_id": {"type": "string", "pattern": "^[a-zA-Z0-9._-]{1,128}$"},
+        "public_key_file": {"type": "string", "minLength": 1}
+      }
+    },
+    "executorAuth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {"enum": ["bearer", "signature"]},
+        "profile": {"enum": ["ml-dsa-44", "ed25519", "hybrid"]},
+        "ml_dsa_44": {"$ref": "#/$defs/executorKey"},
+        "ed25519": {"$ref": "#/$defs/executorKey"}
+      },
+      "if": {"properties": {"mode": {"const": "bearer"}}},
+      "then": {"properties": {"profile": false, "ml_dsa_44": false, "ed25519": false}},
+      "else": {
+        "required": ["profile"],
+        "oneOf": [
+          {"properties": {"profile": {"const": "ml-dsa-44"}, "ed25519": false}, "required": ["ml_dsa_44"]},
+          {"properties": {"profile": {"const": "ed25519"}, "ml_dsa_44": false}, "required": ["ed25519"]},
+          {"properties": {"profile": {"const": "hybrid"}}, "required": ["ml_dsa_44", "ed25519"]}
+        ]
+      }
+    },
     "connection": {
       "type": "object",
       "required": ["label", "destination", "auth", "grants"],
       "additionalProperties": false,
       "properties": {
+        "executor_auth": {"$ref": "#/$defs/executorAuth"},
         "files": {
           "type": "object",
           "additionalProperties": false,

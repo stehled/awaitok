@@ -125,6 +125,7 @@ func (s *Store) cleanup(ctx context.Context) error {
 	defer tx.Rollback()
 	now := reviewNow().UnixMilli()
 	for _, q := range []string{
+		`DELETE FROM download_nonces WHERE expires<=?/1000`,
 		`DELETE FROM file_grants WHERE expires<=?/1000`,
 		`DELETE FROM uploads WHERE id IN (SELECT id FROM uploads WHERE action_id IS NULL AND expires<=?/1000 LIMIT 16)`,
 		`UPDATE actions SET status='expired' WHERE id IN (SELECT id FROM actions WHERE status IN ('pending','blocked') AND expires_at<=? LIMIT 64)`,
