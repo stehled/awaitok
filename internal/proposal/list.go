@@ -1,0 +1,154 @@
+package proposal
+
+import (
+	"awaitok/internal/catalog"
+	"awaitok/internal/webui"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"slices"
+)
+
+// Bind the allowed pairs together. Independent IN lists would authorize
+// unintended combinations. A JSON parameter avoids SQLite's variable limit.
+func scopes(grants map[actionConnection]catalog.Action) string {
+	pairs := make([][2]string, 0, len(grants))
+	for key := range grants {
+		pairs = append(pairs, [2]string{key.actionType, key.connectionID})
+	}
+	slices.SortFunc(pairs, func(a, b [2]string) int { return slices.Compare(a[:], b[:]) })
+	data, _ := json.Marshal(pairs)
+	return string(data)
+}
+
+const scopeSQL = `WITH allowed(kind,account) AS (
+ SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?2)
+) `
+
+// Include the earliest live deadline so expiry changes the fingerprint even
+// between sweeps. One indexed lookup per authorized pair, independent of page size.
+func inboxVersion(ctx context.Context, tx *sql.Tx, now int64, scope string) (string, error) {
+	var version string
+	err := tx.QueryRowContext(ctx, scopeSQL+`
+ SELECT json_group_array(json_array(kind,account,coalesce(v.generation,0),
+ (SELECT min(a.expires_at) FROM actions a WHERE a.type=kind AND a.connection_id=account
+  AND a.status IN ('pending','blocked') AND a.expires_at>?1)) ORDER BY kind,account)
+ FROM allowed LEFT JOIN inbox_versions v ON v.type=kind AND v.connection_id=account`, now, scope).Scan(&version)
+	return digest([]byte(version)), err
+}
+
+func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.Renderer, name string, grants map[actionConnection]catalog.Action, demo bool) {
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		http.Error(w, "unavailable", http.StatusInternalServerError)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	now, scope := reviewNow().UnixMilli(), scopes(grants)
+	var version string
+	if name == webui.InboxPage {
+		version, err = inboxVersion(ctx, tx, now, scope)
+		if err != nil {
+			http.Error(w, "inbox unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Inbox-Version", version)
+		if r.Method == http.MethodHead {
+			return
+		}
+	}
+	// Compute counts and read the selected page from the same SQLite snapshot.
+	page, err := readList(ctx, tx, r, name, scope, now)
+	if err != nil {
+		http.Error(w, "list unavailable", http.StatusInternalServerError)
+		return
+	}
+	if err := tx.Rollback(); err != nil {
+		http.Error(w, "unavailable", http.StatusInternalServerError)
+		return
+	}
+	page.Demo = demo
+	page.Fingerprint = version
+	pages.Render(w, name, page)
+}
+
+func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope string, now int64) (webui.List, error) {
+	var page webui.List
+	status, order := reviewStatus, "a.rowid DESC"
+	from := " FROM actions a"
+	where := " WHERE (a.type,a.connection_id) IN (SELECT kind,account FROM allowed)"
+	switch name {
+	case webui.InboxPage:
+		status = "a.status"
+		order = "a.expires_at,a.id"
+		where += " AND a.status IN ('pending','blocked') AND a.expires_at>?1"
+	case webui.DeliveriesPage:
+		status = "a.delivery_state"
+		where += " AND a.delivery_state IS NOT NULL"
+	}
+	args := []any{now, scope}
+	// Group by indexed stored state. Split pending/blocked counts by deadline
+	// without sorting the entire history by an evaluated CASE expression.
+	groupStatus, expired := status, "0"
+	if name == webui.HistoryPage {
+		groupStatus = "a.status"
+		expired = "sum(a.status IN ('pending','blocked') AND a.expires_at<=?1)"
+	}
+	rows, err := tx.QueryContext(ctx, scopeSQL+"SELECT a.type,a.connection_id,"+groupStatus+",count(*),"+expired+from+where+" GROUP BY 1,2,3", args...)
+	if err != nil {
+		return page, err
+	}
+	defer func() { _ = rows.Close() }()
+	var groups []webui.Group
+	for rows.Next() {
+		var g webui.Group
+		var past int
+		if err := rows.Scan(&g.Type, &g.Account, &g.Status, &g.Count, &past); err != nil {
+			return page, err
+		}
+		if past > 0 {
+			groups = append(groups, webui.Group{Type: g.Type, Account: g.Account, Status: "expired", Count: past})
+			g.Count -= past
+		}
+		if g.Count > 0 {
+			groups = append(groups, g)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return page, err
+	}
+	page = webui.NewList(r.URL.Path, r.URL.Query(), groups)
+	if page.Total == 0 {
+		return page, nil
+	}
+	columns := map[string]string{"type": "a.type", "account": "a.connection_id", "status": status}
+	for _, f := range page.Filters {
+		if f.Value != "" {
+			where += " AND " + columns[f.Name] + "=?"
+			args = append(args, f.Value)
+		}
+	}
+	args = append(args, webui.PageSize, (page.Page-1)*webui.PageSize)
+	// Scan newest first for history and deliveries. Avoid sorting all rows
+	// by rowid before applying LIMIT.
+	if name != webui.InboxPage {
+		from = " FROM actions a NOT INDEXED"
+	}
+	query := scopeSQL + "SELECT a.id,a.type,a.connection_id," + status + ",a.current_revision,a.expires_at,a.issuer,a.subject" + from + where + " ORDER BY " + order + " LIMIT ? OFFSET ?"
+	entries, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return page, err
+	}
+	defer func() { _ = entries.Close() }()
+	for entries.Next() {
+		var e webui.Entry
+		if err := entries.Scan(&e.ID, &e.Type, &e.AccountID, &e.Status, &e.Revision, &e.Expires, &e.Issuer, &e.Proposer); err != nil {
+			return page, err
+		}
+		page.Items = append(page.Items, e)
+	}
+	return page, entries.Err()
+}

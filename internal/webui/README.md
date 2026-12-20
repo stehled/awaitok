@@ -13,6 +13,12 @@ and approval flow still work.
 - `models.go` defines the data exposed to templates. `fields.go` builds the
   nested payload display from the pinned schema and stored values.
 
+The edit link opens a separate server-rendered view. The editor and
+decision form never appear together. Save creates a new revision. Discard
+loads the stored revision. Neither operation approves the proposal.
+Field types describe stored JSON values. A schema title appears alongside
+the underlying key when they differ.
+
 The proposal handlers own authentication, permissions, CSRF, transactions
 and validation. Keep untrusted values in normal html/template expressions.
 Pass only the data required by a screen. Render into a buffer before writing
@@ -43,3 +49,23 @@ Keep browser updates limited to text nodes and fixed DOM elements. The script
 hash is computed from the embedded bytes at startup for CSP and Subresource
 Integrity. Do not rewrite or minify assets at the proxy. The same-origin
 referrer policy preserves the Origin check on browser form submissions.
+
+## Local checks
+
+Run from the repository root with Go, Node.js, npm and Docker available.
+The browser test uses a disposable demo on localhost port 8081. The fixture
+directory contains synthetic test responses only.
+
+```sh
+export AWAITOK_BROWSER_FIXTURES="$(mktemp -d)"
+go test -count=1 -run '^TestReviewUntrustedSchemaAndEdits$' ./cmd/awaitok
+npm ci --prefix scripts/browser --ignore-scripts
+scripts/browser/node_modules/.bin/playwright install chromium
+docker build -t awaitok:ci .
+bash scripts/browser/run.sh
+```
+
+Use `go test ./internal/proposal -run '^$' -bench BenchmarkReview100K -benchmem`
+to compare list reads on a temporary SQLite database with 10,000 pending
+and 90,000 delivered actions. The benchmark includes HTTP rendering and
+excludes fixture setup.

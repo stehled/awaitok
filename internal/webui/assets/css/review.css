@@ -1,7 +1,3 @@
-main:has(.editing[open]) .decisions {
-  display: none;
-}
-
 summary {
   cursor: pointer;
   font-weight: 600;
@@ -76,7 +72,7 @@ dd:last-child { margin-bottom: var(--dock, 0px); }
 dd dl { margin: 0; padding-left: .8rem; border-left: 2px solid var(--border); }
 .panel details, article details { border-top: 1px solid var(--border); margin-top: 1rem; }
 summary { color: var(--accent); min-height: 46px; }
-.panel .editing { margin-top: .25rem; }
+.editing { scroll-margin-top: 1rem; }
 .editor { padding: 0; }
 .editor label { font-weight: 600; }
 .editor :is(input, textarea, select) { font-weight: 400; min-height: 48px; color: var(--ink); background: var(--surface); }

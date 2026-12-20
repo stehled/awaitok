@@ -3,7 +3,9 @@ package webui
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -92,13 +94,9 @@ func TestRenderErrorDoesNotWritePartialHTML(t *testing.T) {
 }
 
 func TestListFiltersAndPagination(t *testing.T) {
-	rows := make([]Entry, 27)
-	for i := range rows {
-		rows[i] = Entry{Item: Item{ID: fmt.Sprint(i), Type: "note.create", Status: "pending"}, AccountID: "local"}
-	}
-	rows[0].Status = "blocked"
+	rows := []Group{{Type: "note.create", Account: "local", Status: "pending", Count: 26}, {Type: "note.create", Account: "local", Status: "blocked", Count: 1}}
 	list := NewList("/", map[string][]string{"status": {"pending"}, "page": {"2"}}, rows)
-	if list.Total != 26 || len(list.Items) != 1 || list.Items[0].ID != "26" || list.Previous != "/?page=1&status=pending" || list.Next != "" {
+	if list.Total != 26 || list.Page != 2 || list.Previous != "/?page=1&status=pending" || list.Next != "" {
 		t.Fatal(list)
 	}
 	empty := NewList("/", map[string][]string{"account": {"private"}}, rows)
@@ -125,5 +123,23 @@ func TestScriptIntegrity(t *testing.T) {
 	csp := page.Header().Get("Content-Security-Policy")
 	if w.Code != 200 || !strings.Contains(html.UnescapeString(page.Body.String()), `integrity="`+integrity+`"`) || !strings.Contains(csp, "script-src '"+integrity+"';") || strings.Contains(csp, "unsafe-") {
 		t.Fatal(csp)
+	}
+}
+
+func TestReviewDistinguishesJSONTypes(t *testing.T) {
+	schema := &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
+		"paid": {Title: "Payment accepted"},
+	}}
+	fields := Describe("", schema, map[string]any{"paid": false, "text": "false", "items": []any{nil, json.Number("9007199254740993")}, "empty": ""})
+	r, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	r.Render(w, ActionPage, Action{Fields: fields, Raw: "{}"})
+	for _, want := range []string{"Payment accepted", "<code>paid</code>", "boolean", "string", "array", "null", "number", "9007199254740993", "Empty string"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("missing %q", want)
+		}
 	}
 }

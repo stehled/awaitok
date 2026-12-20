@@ -11,9 +11,9 @@ import (
 )
 
 type Field struct {
-	Label, Value, Hint, Path, Key string
-	Changed                       bool
-	Children                      []Field
+	Label, Value, Hint, Path, Key, Kind string
+	Changed                             bool
+	Children                            []Field
 }
 
 func Describe(key string, schema *jsonschema.Schema, value any) Field {
@@ -42,14 +42,23 @@ func describe(key, path string, schema *jsonschema.Schema, value any) Field {
 	}
 	switch v := value.(type) {
 	case map[string]any:
+		f.Kind = "object"
 		for _, name := range slices.Sorted(maps.Keys(v)) {
 			f.Children = append(f.Children, describe(name, path+"/"+pointerEscape.Replace(name), schema.Properties[name], v[name]))
 		}
 	case []any:
+		f.Kind = "array"
 		for i, child := range v {
 			f.Children = append(f.Children, describe("Item "+strconv.Itoa(i+1), path+"/"+strconv.Itoa(i), schema.Items2020, child))
 		}
+	case nil:
+		f.Kind = "null"
+	case bool:
+		f.Kind = "boolean"
+	case json.Number, float64, int:
+		f.Kind = "number"
 	case string:
+		f.Kind = "string"
 		f.Value = v
 		return f
 	}

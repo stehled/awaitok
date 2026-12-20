@@ -1,0 +1,152 @@
+package proposal
+
+import (
+	"awaitok/internal/catalog"
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func reviewFixture(t testing.TB) (*Store, http.Handler) {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "review.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	p := catalog.Principal{Issuer: "test", Subject: "reviewer"}
+	grants := map[string][]string{"approve": {"team"}, "history": {"team"}, "retry": {"team"}}
+	d := &catalog.Deployment{Roles: map[string][]catalog.Principal{"team": {p}}, Connections: map[string]catalog.Connection{"local": {Grants: grants}}, Actions: []catalog.Action{{Type: "note.create", Connections: []string{"local", "private"}, Grants: grants}}}
+	h, err := Review(d, s, func(*http.Request) (catalog.Principal, error) { return p, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, h
+}
+
+func BenchmarkReview100K(b *testing.B) {
+	s, h := reviewFixture(b)
+	_, err := s.db.Exec(`BEGIN;
+ WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<100000)
+ INSERT INTO actions(id,issuer,subject,type,status,current_revision,expires_at,connection_id)
+ SELECT printf('%08d',i),'test','demo','note.create',CASE WHEN i<=10000 THEN 'pending' ELSE 'approved' END,1,4102444800000+i,'local' FROM seq;
+ INSERT INTO revisions SELECT id,1,CAST('{"connection_id":"local","payload":{"title":"Hi"}}' AS BLOB),'hash' FROM actions;
+ INSERT INTO outbox(action_id,revision,destination,envelope,delivery_status)
+ SELECT id,1,'local',x'00','delivered' FROM actions WHERE status='approved';
+ COMMIT;`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct{ name, method, path string }{{"inbox", "GET", "/"}, {"refresh", "HEAD", "/"}, {"history", "GET", "/history?status=approved&page=10"}, {"delivery", "GET", "/delivery?status=delivered&page=10"}} {
+		b.Run(tc.name, func(b *testing.B) {
+			r := httptest.NewRequest(tc.method, tc.path, nil)
+			for b.Loop() {
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				if w.Code != 200 {
+					b.Fatal(w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
+func TestReviewMigrationFromV4(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "existing.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(schema + `
+ ALTER TABLE outbox ADD COLUMN delivery_status TEXT DEFAULT 'queued';
+ INSERT INTO actions VALUES('a','i','p','note.create','approved',1,10);
+ INSERT INTO revisions VALUES('a',1,CAST('{"connection_id":"local"}' AS BLOB),'h');
+ INSERT INTO outbox VALUES('a',1,'local',x'00','delivered');
+ PRAGMA user_version=4;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	var account, state string
+	if err = s.db.QueryRow("SELECT connection_id,delivery_state FROM actions").Scan(&account, &state); err != nil || account != "local" || state != "delivered" {
+		t.Fatal(account, state, err)
+	}
+}
+
+func TestReviewScopedPagination(t *testing.T) {
+	s, h := reviewFixture(t)
+	exec := func(q string) {
+		t.Helper()
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return w
+	}
+	version := func() string { return get("HEAD", "/").Header().Get("X-Inbox-Version") }
+	initial := version()
+	exec(`INSERT INTO actions(id,issuer,subject,type,status,current_revision,expires_at,connection_id)
+ VALUES('secret','test','hidden','note.create','pending',1,4102444800000,'private')`)
+	if initial == "" || initial != version() {
+		t.Fatal("private account affected refresh")
+	}
+	exec(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<26)
+ INSERT INTO actions(id,issuer,subject,type,status,current_revision,expires_at,connection_id)
+ SELECT printf('item%02d',i),'test','demo','note.create','pending',1,4102444800000,'local' FROM seq`)
+	page := get("GET", "/?page=2&status=pending")
+	body := page.Body.String()
+	v := version()
+	if v == initial || page.Header().Get("X-Inbox-Version") != v || !strings.Contains(body, "/actions/item26") || strings.Count(body, "/actions/") != 1 || strings.Contains(body, "private") {
+		t.Fatal(body)
+	}
+	exec("UPDATE actions SET current_revision=2 WHERE id='item26'")
+	if v == version() {
+		t.Fatal("edit did not invalidate inbox")
+	}
+	if strings.Contains(get("GET", "/history?account=private").Body.String(), "secret") {
+		t.Fatal("unauthorized row")
+	}
+	exec("UPDATE actions SET expires_at=1 WHERE id='item01'")
+	if !strings.Contains(get("GET", "/history?status=expired").Body.String(), "/history/item01") {
+		t.Fatal("projected expiry missing")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	scope := `[["note.create","local"]]`
+	before, err := inboxVersion(t.Context(), tx, 0, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := inboxVersion(t.Context(), tx, 1, scope)
+	if err != nil || before == after {
+		t.Fatal("deadline did not invalidate inbox", err)
+	}
+}

@@ -1,9 +1,9 @@
 {{define "component.fields"}}
 <dl>
   {{range .}}
-    <dt><bdi>{{.Label}}</bdi>{{if and .Key (ne .Label .Key)}} · <code>{{.Key}}</code>{{end}}{{if .Changed}} <span class="changed">Changed</span>{{end}}
+    <dt><bdi>{{.Label}}</bdi>{{if and .Key (ne .Label .Key)}} · <code>{{.Key}}</code>{{end}}{{if .Kind}} <small class="kind">{{.Kind}}</small>{{end}}{{if .Changed}} <span class="changed">Changed</span>{{end}}
       {{if .Hint}}<small class="hint">{{.Hint}}</small>{{end}}</dt>
-    <dd>{{if .Children}}<details open><summary>{{len .Children}} nested {{if eq (len .Children) 1}}field{{else}}fields{{end}}</summary>{{template "component.fields" .Children}}</details>{{else}}{{.Value}}{{end}}</dd>
+    <dd>{{if .Children}}<details open><summary>{{len .Children}} nested {{if eq (len .Children) 1}}field{{else}}fields{{end}}</summary>{{template "component.fields" .Children}}</details>{{else if and (eq .Kind "string") (eq .Value "")}}<i>Empty string</i>{{else}}{{.Value}}{{end}}</dd>
   {{end}}
 </dl>
 {{end}}

@@ -15,7 +15,7 @@ type Action struct {
 	Hash, BlockedRule, CSRF, Confirmation string
 	RequireConfirmation                   bool
 	Title, Proposer, Issuer               string
-	Invalid                               bool
+	Invalid, Editing                      bool
 	Errors                                []string
 	Fields                                Field
 	Raw                                   string

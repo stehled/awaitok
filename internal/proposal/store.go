@@ -64,7 +64,7 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	if version > 4 {
+	if version > 5 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if _, err := tx.Exec(schema); err != nil {
@@ -91,8 +91,61 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	if version < 5 {
+		if _, err := tx.Exec(reviewIndexes); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
+
+// The Connection is frozen across revisions. Index a copy of its ID so
+// list reads never have to decode payloads. Missing legacy bindings remain
+// inaccessible. Detail and decision handlers still check the stored envelope.
+const reviewIndexes = `
+ALTER TABLE actions ADD COLUMN connection_id TEXT NOT NULL DEFAULT '';
+UPDATE actions SET connection_id=coalesce((
+ SELECT json_extract(CAST(r.envelope AS TEXT),'$.connection_id') FROM revisions r
+ WHERE r.action_id=actions.id AND r.revision=actions.current_revision),'');
+ALTER TABLE actions ADD COLUMN delivery_state TEXT;
+UPDATE actions SET delivery_state=(SELECT delivery_status FROM outbox
+ WHERE action_id=actions.id AND revision=actions.current_revision);
+CREATE TRIGGER delivery_insert AFTER INSERT ON outbox BEGIN
+ UPDATE actions SET delivery_state=NEW.delivery_status
+ WHERE id=NEW.action_id AND current_revision=NEW.revision;
+END;
+CREATE TRIGGER delivery_update AFTER UPDATE OF delivery_status ON outbox BEGIN
+ UPDATE actions SET delivery_state=NEW.delivery_status
+ WHERE id=NEW.action_id AND current_revision=NEW.revision;
+END;
+CREATE TRIGGER delivery_delete AFTER DELETE ON outbox BEGIN
+ UPDATE actions SET delivery_state=NULL
+ WHERE id=OLD.action_id AND current_revision=OLD.revision;
+END;
+CREATE INDEX delivery_scope ON actions(type,connection_id,delivery_state) WHERE delivery_state IS NOT NULL;
+CREATE INDEX action_scope ON actions(type,connection_id,status,expires_at);
+CREATE INDEX inbox_scope ON actions(type,connection_id,expires_at,id)
+ WHERE status IN ('pending','blocked');
+CREATE TABLE inbox_versions (
+ type TEXT, connection_id TEXT, generation INTEGER NOT NULL,
+ PRIMARY KEY(type,connection_id)
+) WITHOUT ROWID;
+CREATE TRIGGER inbox_insert AFTER INSERT ON actions
+ WHEN NEW.status IN ('pending','blocked') BEGIN
+ INSERT INTO inbox_versions VALUES(NEW.type,NEW.connection_id,1)
+ ON CONFLICT(type,connection_id) DO UPDATE SET generation=generation+1;
+END;
+CREATE TRIGGER inbox_update AFTER UPDATE OF current_revision,status,expires_at ON actions
+ WHEN OLD.status IN ('pending','blocked') OR NEW.status IN ('pending','blocked') BEGIN
+ INSERT INTO inbox_versions VALUES(NEW.type,NEW.connection_id,1)
+ ON CONFLICT(type,connection_id) DO UPDATE SET generation=generation+1;
+END;
+CREATE TRIGGER inbox_delete AFTER DELETE ON actions
+ WHEN OLD.status IN ('pending','blocked') BEGIN
+ INSERT INTO inbox_versions VALUES(OLD.type,OLD.connection_id,1)
+ ON CONFLICT(type,connection_id) DO UPDATE SET generation=generation+1;
+END;
+PRAGMA user_version=5;`
 
 const schema = `
 CREATE TABLE IF NOT EXISTS actions (
@@ -226,7 +279,7 @@ func (s *Store) propose(ctx context.Context, p catalog.Principal, roles []string
 	}
 	now := reviewNow()
 	expires := now.Add(time.Duration(a.ApprovalTTLSeconds) * time.Second)
-	_, err = tx.ExecContext(ctx, `INSERT INTO actions(id,issuer,subject,type,status,current_revision,expires_at) VALUES(?,?,?,?,?,1,?)`, result.ID, p.Issuer, p.Subject, a.Type, result.Status, expires.UnixMilli())
+	_, err = tx.ExecContext(ctx, `INSERT INTO actions(id,issuer,subject,type,status,current_revision,expires_at,connection_id) VALUES(?,?,?,?,?,1,?,?)`, result.ID, p.Issuer, p.Subject, a.Type, result.Status, expires.UnixMilli(), e.ConnectionID)
 	if err != nil {
 		return status{}, err
 	}
