@@ -5,13 +5,17 @@
   <div class="review">
     <section class="panel payload">
       {{template "component.payload" .}}
-      {{if .Editors}}{{template "component.editor" .}}{{end}}
+      {{if and .Editors (not .Editing) (not .Invalid)}}
+        <a class="back" href="/actions/{{.ID}}?edit=1#editor">Edit payload</a>
+      {{end}}
     </section>
     <section class="panel account">{{template "component.account" .}}</section>
   </div>
-  {{if .Confirmation}}
+  {{if or .Editing .Invalid}}
+    {{template "component.editor" .}}
+  {{else if .Confirmation}}
     {{template "component.confirmation" .}}
-  {{else if and .CSRF (not .Invalid)}}
+  {{else if .CSRF}}
     {{template "component.decision" .}}
   {{end}}
 </main>

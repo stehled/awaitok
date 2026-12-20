@@ -53,7 +53,7 @@ if (times.length) {
 // Deliberately omit decision shortcuts. Alt+Shift+1/2/3 only navigate.
 document.addEventListener("keydown", event => {
   if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey ||
-      event.target.closest("input,textarea,select") || document.querySelector(".editing[open],dialog[open]")) return;
+      event.target.closest("input,textarea,select") || document.querySelector(".editing,dialog[open]")) return;
   const link = document.querySelectorAll("header nav a")[["Digit1", "Digit2", "Digit3"].indexOf(event.code)];
   if (link) {
     event.preventDefault();

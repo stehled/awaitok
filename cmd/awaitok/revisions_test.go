@@ -16,7 +16,7 @@ func TestEditSurvivesReplay(t *testing.T) {
 	id := s.pendingID(t, "demo", original)
 	path := "/actions/" + id
 	user := s.token(t, "human", "demo", nil)
-	page := s.page(t, user, path, nil, "", 200)
+	page := s.page(t, user, path+"?edit=1", nil, "", 200)
 	if !strings.Contains(page, `name="edit:/title"`) {
 		t.Fatal("missing title editor")
 	}
@@ -83,7 +83,7 @@ func TestExactEditPaths(t *testing.T) {
 	})
 	path := proposeReview(t, s, `{"title":"Hi","content":"Body","mode":"A&B","active":true,"tags":[{"a/b":1,"locked":"Keep me"}]}`)
 	user := s.token(t, "human", "demo", nil)
-	page := s.page(t, user, path, nil, "", 200)
+	page := s.page(t, user, path+"?edit=1", nil, "", 200)
 	for _, want := range []string{
 		`inputmode="numeric" name="edit:/tags/0/a~1b" value="1"`,
 		`<select name="edit:/mode">`, `value="A&amp;B" selected`,
@@ -109,7 +109,7 @@ func TestExactEditPaths(t *testing.T) {
 	edit.Set("edit:/mode", "plain")
 	edit.Set("edit:/optional", "")
 	s.page(t, user, path+"/decision", edit, origin, 303)
-	next := s.page(t, user, path, nil, "", 200)
+	next := s.page(t, user, path+"?edit=1", nil, "", 200)
 	if !strings.Contains(next, `value="false" selected`) || !strings.Contains(next, `value="plain" selected`) || !strings.Contains(next, "Keep me") || !strings.Contains(next, "9007199254740993") {
 		t.Fatal(next)
 	}

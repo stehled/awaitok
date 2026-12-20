@@ -9,6 +9,23 @@ and backup uses the working directory. Back up before upgrading.
 Use [Compose](docker.md) for containers. For other identity providers
 follow the [JWT gateway guide](gateway.md) instead of the Cloudflare steps.
 
+## Upgrade the review database
+
+Before starting the first build with SQLite schema version 5, take a
+[verified backup](backup.md). Startup backfills the frozen Connection ID
+and delivery state, builds list indexes and installs transactional triggers
+for the inbox change counter and delivery state. Allow time and free disk
+space for a write transaction over the existing data.
+
+An older binary rejects version 5. For a rollback, stop writes and restore
+the pre-upgrade backup into a separate directory. Reconcile any decisions
+or deliveries made after that snapshot with executors before resuming.
+
+Inbox, History and Delivery return 25 entries per page. Counts and entries
+use the same read transaction. The inbox HEAD check reads the generation
+and next deadline for each authorized action type and Connection pair.
+Expiry can invalidate the view before the retention sweep runs.
+
 ## Establish the trust boundaries
 
 1. Configure separate Cloudflare Access applications with different hostnames

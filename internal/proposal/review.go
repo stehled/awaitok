@@ -100,39 +100,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		rows, err := s.db.QueryContext(r.Context(), `SELECT id,type,status,current_revision,expires_at,issuer,subject,
- COALESCE(json_extract(CAST(envelope AS TEXT),'$.connection_id'),'')
- FROM actions JOIN revisions ON action_id=id AND revision=current_revision WHERE status IN ('pending','blocked') AND expires_at>? ORDER BY expires_at,id`, reviewNow().UnixMilli())
-		if err != nil {
-			http.Error(w, "inbox unavailable", 500)
-			return
-		}
-		defer rows.Close()
-		var list []webui.Entry
-		for rows.Next() {
-			var i webui.Entry
-			var account string
-			if err := rows.Scan(&i.ID, &i.Type, &i.Status, &i.Revision, &i.Expires, &i.Issuer, &i.Proposer, &account); err != nil {
-				http.Error(w, "inbox unavailable", 500)
-				return
-			}
-			if _, ok := allowed[actionConnection{i.Type, account}]; ok {
-				i.AccountID = account
-				list = append(list, i)
-			}
-		}
-		if rows.Err() != nil {
-			http.Error(w, "inbox unavailable", 500)
-			return
-		}
-		page := webui.NewList("/", r.URL.Query(), list)
-		page.Demo = d.Access.Demo
-		if r.Method == http.MethodHead {
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("X-Inbox-Version", page.Fingerprint())
-			return
-		}
-		pages.Render(w, webui.InboxPage, page)
+		s.renderList(w, r, pages, webui.InboxPage, allowed, d.Access.Demo)
 	})
 	mux.HandleFunc("GET /actions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := verify(r)
@@ -167,6 +135,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 		} else if view.Status == "pending" || view.BlockedRule != "" {
 			page.CSRF = token(r, view)
 			page.RequireConfirmation = a.Approval.RequireConfirmation
+			page.Editing = r.URL.Query().Get("edit") == "1"
 		}
 		if err := view.prepare(r.Context(), tx, a, &page); err != nil {
 			http.Error(w, "invalid action", 500)

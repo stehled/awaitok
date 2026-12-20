@@ -51,6 +51,10 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 				http.Error(w, "forbidden", 403)
 				return
 			}
+			if r.PathValue("id") == "" {
+				s.renderList(w, r, pages, route.list, grants, false)
+				return
+			}
 			ctx := r.Context()
 			tx, err := s.db.BeginTx(ctx, nil)
 			if err != nil {
@@ -62,18 +66,6 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 			list, err := operationList(ctx, tx, grants, id, permission)
 			if err != nil {
 				http.Error(w, "unavailable", 500)
-				return
-			}
-			if id == "" {
-				tx.Rollback()
-				rows := make([]webui.Entry, 0, len(list))
-				for _, op := range list {
-					if permission == "retry" {
-						op.Status = op.Delivery
-					}
-					rows = append(rows, webui.Entry{Item: op.Item, AccountID: op.Connection})
-				}
-				pages.Render(w, route.list, webui.NewList(path, r.URL.Query(), rows))
 				return
 			}
 			if len(list) == 0 {
@@ -122,7 +114,7 @@ func operationList(ctx context.Context, tx *sql.Tx, grants map[actionConnection]
  coalesce(o.delivery_status,'')
  FROM actions a JOIN revisions r ON r.action_id=a.id AND r.revision=a.current_revision
  LEFT JOIN outbox o ON o.action_id=a.id AND o.revision=a.current_revision
- WHERE (?2='' OR a.id=?2) AND (?3='history' OR o.action_id IS NOT NULL)
+ WHERE a.id=?2 AND (?3='history' OR o.action_id IS NOT NULL)
  ORDER BY a.rowid DESC`, reviewNow().UnixMilli(), id, permission)
 	if err != nil {
 		return nil, err

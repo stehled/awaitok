@@ -143,7 +143,7 @@ func TestDiscordChannels(t *testing.T) {
 	start := time.Now()
 	close(release)
 	expectDelivery(t, s, id, "delivered")
-	s = restartReview(t, s, func(obj) {})
+	restartReview(t, s, func(obj) {})
 	nextDiscord(t, limited, "PATCH /synthetic-secret/messages/456 delivery.delivered"+suffix+id)
 	if time.Since(start) < 1800*time.Millisecond {
 		t.Error("rate limit ignored")

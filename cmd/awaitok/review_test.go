@@ -198,7 +198,7 @@ func TestReviewUntrustedSchemaAndEdits(t *testing.T) {
 	check(t, err)
 	path := proposeReview(t, s, string(body))
 	user := s.token(t, "human", "demo", nil)
-	page := s.page(t, user, path, nil, "", 200)
+	page := s.page(t, user, path+"?edit=1", nil, "", 200)
 	if !strings.Contains(page, "&lt;/option&gt;") || !strings.Contains(page, "<select") {
 		t.Fatal("missing escaped enum")
 	}
@@ -218,9 +218,52 @@ func TestReviewUntrustedSchemaAndEdits(t *testing.T) {
 	s.page(t, user, path+"/decision", form, origin, 303)
 	updated := s.page(t, user, path, nil, "", 200)
 	history := s.page(t, user, strings.Replace(path, "/actions/", "/history/", 1), nil, "", 200)
-	for _, html := range []string{page, failed, updated, history} {
+	for index, html := range []string{page, failed, updated, history} {
+		// Browser CI replays these synthetic responses against the demo assets.
+		if dir := os.Getenv("AWAITOK_BROWSER_FIXTURES"); dir != "" {
+			check(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("page%d.html", index)), []byte(html), 0600))
+		}
 		if strings.Contains(html, "<img") || strings.Contains(html, "<script>") || strings.Count(html, "<script") != 1 || !strings.Contains(html, `<script defer src="/assets/`) {
 			t.Fatal("unexpected markup from untrusted input")
 		}
+	}
+}
+
+func TestTwoApproversOneDecision(t *testing.T) {
+	s, receiver, hashes := noteReceiver(t)
+	id := s.pendingID(t, "demo", original)
+	path := "/actions/" + id
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	for _, subject := range []string{"demo", "other"} {
+		user := s.token(t, "human", subject, nil)
+		editor := s.page(t, user, path+"?edit=1", nil, "", 200)
+		if strings.Contains(editor, `class="decisions"`) || !strings.Contains(editor, "Discard edits") {
+			t.Fatal("unsafe edit state")
+		}
+		page := s.page(t, user, path, nil, "", 200)
+		if strings.Contains(page, "<textarea") {
+			t.Fatal("draft controls alongside decision")
+		}
+		form := decisionForm(t, page, "approve")
+		go func() {
+			<-start
+			code, _, err := s.browser(user, path+"/decision", form, origin)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- code
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if min(a, b) != http.StatusSeeOther || max(a, b) != http.StatusConflict {
+		t.Fatal(a, b)
+	}
+	expectDelivery(t, s, id, "delivered")
+	notes, err := receiver.Notes()
+	check(t, err)
+	if len(notes) != 1 || len(hashes) != 1 {
+		t.Fatal("expected a single effect and delivery")
 	}
 }

@@ -72,7 +72,8 @@ func TestProposalReplay(t *testing.T) {
 		t.Fatal("request ID crossed proposer scopes")
 	}
 	const independent = `{"connection":"local","payload":{"title":"Hi","content":"Hello"}}`
-	if s.pendingID(t, "demo", independent) == s.pendingID(t, "demo", independent) {
+	first := s.pendingID(t, "demo", independent)
+	if first == s.pendingID(t, "demo", independent) {
 		t.Fatal("deduplicated proposals without request IDs")
 	}
 }

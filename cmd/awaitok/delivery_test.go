@@ -332,3 +332,74 @@ func TestDeliveryRetrySchedule(t *testing.T) {
 		t.Errorf("second backoff %v", delay)
 	}
 }
+
+func TestCrashAfterExecutorCommit(t *testing.T) {
+	receipts := make(chan string, 4)
+	s, receiver := serveNotes(t, func(e *executor.Executor, w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, r)
+		receipts <- r.Header.Get("Idempotency-Key")
+		if rec.Code == 201 {
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(rec.Code)
+	})
+	id, _ := decideDelivery(t, s, "local", "approve")
+	select {
+	case key := <-receipts:
+		if key != id+".1" {
+			t.Fatal(key)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("executor did not receive request")
+	}
+	check(t, s.cmd.Process.Kill())
+	if err := s.cmd.Wait(); err == nil {
+		t.Fatal("expected forced termination")
+	}
+	s = serveFixture(t, s.cmd.Dir, s.key)
+	expectDelivery(t, s, id, "delivered")
+	if len(receipts) != 1 || <-receipts != id+".1" {
+		t.Fatal("missing or inconsistent retry")
+	}
+	notes, err := receiver.Notes()
+	check(t, err)
+	if len(notes) != 1 {
+		t.Fatalf("expected one effect, got %d", len(notes))
+	}
+}
+
+func TestWritesDuringInFlightDelivery(t *testing.T) {
+	started := make(chan struct{}, 2)
+	resume := make(chan struct{})
+	s, receiver := serveNotes(t, func(e *executor.Executor, w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		select {
+		case <-resume:
+			e.ServeHTTP(w, r)
+		case <-r.Context().Done():
+		}
+	}, func(_ string, d obj) {
+		d["actions"].([]any)[0].(obj)["timeout_seconds"] = 10
+	})
+	id, _ := decideDelivery(t, s, "local", "approve")
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no delivery")
+	}
+	// The worker must release the only SQLite connection before waiting on HTTP.
+	path := proposeReview(t, s, `{"title":"Parallel","content":"Second action"}`)
+	token := s.token(t, "human", "demo", nil)
+	page := s.page(t, token, path, nil, "", 200)
+	s.page(t, token, path+"/decision", decisionForm(t, page, "reject"), origin, 303)
+	expectReviewState(t, s, path, "rejected")
+	close(resume)
+	expectDelivery(t, s, id, "delivered")
+	notes, err := receiver.Notes()
+	check(t, err)
+	if len(notes) != 1 || len(started) != 0 {
+		t.Fatal("unexpected second delivery")
+	}
+}
