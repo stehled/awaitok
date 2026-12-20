@@ -18,8 +18,9 @@ import (
 var reviewNow = time.Now
 
 type Store struct {
-	db                  *sql.DB
-	deliveredFileMillis int64
+	db                   *sql.DB
+	deliveredFileMillis  int64
+	unresolvedFileMillis int64
 }
 
 func Open(path string) (*Store, error) {
@@ -38,7 +39,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, deliveredFileMillis: dayMillis}, nil
+	return &Store{db: db, deliveredFileMillis: dayMillis, unresolvedFileMillis: 7 * dayMillis}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

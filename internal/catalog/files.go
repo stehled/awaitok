@@ -25,7 +25,8 @@ type FileSettings struct {
 		User       int64 `json:"max_user_bytes"`
 	}
 	Retention struct {
-		Delivered int64 `json:"delivered_seconds"`
+		Delivered  int64 `json:"delivered_seconds"`
+		Unresolved int64 `json:"unresolved_seconds"`
 	}
 	Download struct {
 		TTL   int64 `json:"token_ttl_seconds"`
@@ -47,6 +48,7 @@ func defaultFiles() (f FileSettings) {
 	f.Upload.TTL = 900
 	f.Upload.Unattached = 3600
 	f.Retention.Delivered = 86400
+	f.Retention.Unresolved = 7 * 86400
 	f.Download.TTL = 3600
 	f.Download.Slots = 8
 	return

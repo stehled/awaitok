@@ -181,6 +181,11 @@ func (s *Store) download(w http.ResponseWriter, r *http.Request, d *catalog.Depl
 		http.NotFound(w, r)
 		return
 	}
+	// Do not expose expired content through history while a cleanup batch is pending.
+	if status == "rejected" || status == "expired" || (status == "pending" || status == "blocked") && deadline <= reviewNow().UnixMilli() {
+		http.NotFound(w, r)
+		return
+	}
 	conn := e.ConnectionID
 	if !d.Files.Enabled || !d.Connections[conn].Files.Enabled {
 		http.NotFound(w, r)

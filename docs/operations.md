@@ -121,7 +121,11 @@ Set retention globally or per action. Defaults keep payloads for 30 days
 after acknowledgment, rejection or expiry, audit for 365 days per event
 and request deduplication for 365 days after completion. An expired request
 ID can create new work. Unresolved deliveries lose bodies and retry rights
-90 days after first exhaustion or suspension by default. A manual retry
+90 days after first exhaustion or suspension by default. For revisions
+requiring [attachments](attachments.md#review-and-retention), file cleanup
+ends retries earlier, after seven days by default. Rejection and expiry
+remove attachment bytes immediately while retaining the action history.
+A manual retry
 does not extend this window. Reconcile unknown effects before proposing
 again. Follow the [recovery drill](backup.md) before enabling restored
 workers. Backups have independent retention and may resurrect queued work.

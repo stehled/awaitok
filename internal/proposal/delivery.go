@@ -62,10 +62,10 @@ func (s *Store) Deliver(ctx, active context.Context, d *catalog.Deployment, sign
 
 // Do not schedule a resumed attempt past its original retention boundary.
 // Network leases run on real time even when tests advance the review clock.
-func limitRetry(ctx context.Context, tx *sql.Tx, id string, state string, due int64) (string, int64, error) {
+func (s *Store) limitRetry(ctx context.Context, tx *sql.Tx, v detail, state string, due int64) (string, int64, error) {
 	if state == "retrying" {
 		var cutoff sql.NullInt64
-		if err := tx.QueryRowContext(ctx, "SELECT unresolved_at+unresolved FROM actions JOIN retention USING(type) WHERE id=?", id).Scan(&cutoff); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT unresolved_at+CASE WHEN ? THEN min(unresolved,?) ELSE unresolved END FROM actions JOIN retention USING(type) WHERE id=?`, len(v.Envelope.Files) > 0, s.unresolvedFileMillis, v.ID).Scan(&cutoff); err != nil {
 			return "", 0, err
 		}
 		if cutoff.Valid && reviewNow().Add(time.Until(time.Unix(0, due))).UnixMilli() >= cutoff.Int64 {
@@ -83,7 +83,7 @@ func (s *Store) finishAttempt(ctx context.Context, v detail, attempt int, state 
 		return err
 	}
 	defer tx.Rollback()
-	state, due, err = limitRetry(ctx, tx, v.ID, state, due)
+	state, due, err = s.limitRetry(ctx, tx, v, state, due)
 	if err != nil {
 		return err
 	}
@@ -136,13 +136,15 @@ func (s *Store) claim(ctx context.Context, d *catalog.Deployment, actions map[st
 		state = "exhausted"
 	case json.Unmarshal(v.Bytes, &v.Envelope) != nil || destination != v.Envelope.Destination || !v.current(a, d):
 		state = "suspended"
+	case unresolved.Valid && len(v.Envelope.Files) > 0 && unresolved.Int64 <= reviewNow().UnixMilli()-s.unresolvedFileMillis:
+		state = "exhausted"
 	case attempts >= a.MaxAttempts:
 		state = "exhausted"
 	case lease != 0:
 		// A crashed sender could not record its outcome. Use the end of
 		// its lease as the failure time, even if we started much later.
 		state = "retrying"
-		state, due, err = limitRetry(ctx, tx, v.ID, state, nextAttempt(lease, a, attempts, ""))
+		state, due, err = s.limitRetry(ctx, tx, v, state, nextAttempt(lease, a, attempts, ""))
 		if err != nil {
 			return v, 0, err
 		}

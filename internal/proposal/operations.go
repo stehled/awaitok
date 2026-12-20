@@ -88,7 +88,7 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 			}
 			if permission == "retry" {
 				a := grants[actionConnection{v.Type, v.Connection}]
-				if err := prepareRetry(&v, r, tx, d, a, secret); err != nil {
+				if err := s.prepareRetry(&v, r, tx, d, a, secret); err != nil {
 					http.Error(w, "unavailable", 500)
 					return
 				}
@@ -184,7 +184,7 @@ func loadAttempts(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 	return rows.Err()
 }
 
-func prepareRetry(v *webui.Operation, r *http.Request, tx *sql.Tx, d *catalog.Deployment, a catalog.Action, secret []byte) error {
+func (s *Store) prepareRetry(v *webui.Operation, r *http.Request, tx *sql.Tx, d *catalog.Deployment, a catalog.Action, secret []byte) error {
 	var frozen detail
 	frozen.item = item(v.Item)
 	var target string
@@ -208,6 +208,9 @@ func prepareRetry(v *webui.Operation, r *http.Request, tx *sql.Tx, d *catalog.De
 	}
 	if json.Unmarshal(frozen.Bytes, &frozen.Envelope) != nil || frozen.Envelope.ConnectionID != v.Connection || frozen.Envelope.Destination != target || !frozen.current(a, d) {
 		v.Changed = true
+		return nil
+	}
+	if unresolved.Valid && len(frozen.Envelope.Files) > 0 && unresolved.Int64 <= reviewNow().UnixMilli()-s.unresolvedFileMillis {
 		return nil
 	}
 	// Bind to the retry cycle so a second exhaustion cannot revive a spent form.

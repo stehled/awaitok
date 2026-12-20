@@ -147,3 +147,112 @@ func TestDeliveredFileRetention(t *testing.T) {
 		t.Fatal(count, err)
 	}
 }
+
+func TestUnusedFileRowsRemoved(t *testing.T) {
+	s, _ := reviewFixture(t)
+	ctx := t.Context()
+	d, err := catalog.Load("../../examples/config/files.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Files.Upload.TTL != 900 || d.Files.Upload.Unattached != 3600 {
+		t.Fatal("unexpected upload deadlines")
+	}
+	if err = s.ConfigureRetention(d); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"reserved", "partial", "ready", "live"} {
+		if _, err = s.db.Exec(`INSERT INTO uploads(id,issuer,subject,filename,mime,size,request_id,sha,expires)
+ VALUES(?1,'demo','author','note.txt','text/plain',2,?1,CASE WHEN ?1='ready' THEN 'hash' ELSE '' END,CASE WHEN ?1='live' THEN ?2 ELSE 0 END)`, id, time.Now().Unix()+300); err != nil {
+			t.Fatal(err)
+		}
+		if id != "reserved" {
+			if _, err = s.db.Exec("INSERT INTO file_blocks VALUES(?,0,x'61')", id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err = s.cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"SELECT group_concat(id) FROM uploads", "SELECT group_concat(file_id) FROM file_blocks"} {
+		var remaining string
+		if err = s.db.QueryRow(query).Scan(&remaining); err != nil || remaining != "live" {
+			t.Fatal(query, remaining, err)
+		}
+	}
+	p := catalog.Principal{Issuer: "demo", Subject: "author"}
+	if s.reserve(ctx, p, d.Files, uploadArgs{Filename: "new.txt", MIME: "text/plain", Request: "reserved", Size: 1}).IsError {
+		t.Fatal("reservation request ID not released")
+	}
+}
+
+func TestTerminalFileCleanup(t *testing.T) {
+	s, _ := reviewFixture(t)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(q string, args ...any) { t.Helper(); _, err := s.db.Exec(q, args...); must(err) }
+	d, err := catalog.Load("../../examples/config/files.json")
+	must(err)
+	must(s.ConfigureRetention(d))
+	now := time.Now().UnixMilli()
+	add := func(id, status string) {
+		exec(`INSERT INTO actions(id,issuer,subject,type,status,current_revision,expires_at)
+ VALUES(?,'demo','author','note.create',?,1,?)`, id, status, now-1000)
+		exec(`INSERT INTO revisions VALUES(?,1,CAST('{"payload":{},"files":[{"id":"f"}]}' AS BLOB),'hash')`, id)
+		exec(`INSERT INTO uploads(id,issuer,subject,filename,mime,size,sha,expires,action_id)
+ VALUES(?1,'demo','author','note.txt','text/plain',1,'hash',0,?1)`, id)
+		exec("INSERT INTO file_blocks VALUES(?,0,x'61')", id)
+	}
+	verify := func(id string, keep bool) {
+		t.Helper()
+		var upload, block, purged bool
+		must(s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM uploads WHERE action_id=?1),
+ EXISTS(SELECT 1 FROM file_blocks WHERE file_id=?1),purged FROM actions WHERE id=?1`, id).Scan(&upload, &block, &purged))
+		if upload != keep || block != keep || purged {
+			t.Fatalf("%s: upload=%t block=%t purged=%t", id, upload, block, purged)
+		}
+	}
+	add("reject", "pending")
+	tx, err := s.db.Begin()
+	must(err)
+	must(recordDecision(ctx, tx, catalog.Principal{Subject: "reviewer"}, detail{item: item{ID: "reject", Revision: 1}}, now, "rejected"))
+	must(tx.Commit())
+	verify("reject", false)
+	add("expired", "pending")
+	add("blocked", "blocked")
+	for _, id := range []string{"before", "after", "active", "fileless", "resumed"} {
+		add(id, "approved")
+		age := int64(7*dayMillis + 60000)
+		if id == "before" {
+			age = 7*dayMillis - 60000
+		}
+		exec("UPDATE actions SET unresolved_at=? WHERE id=?", now-age, id)
+		exec(`INSERT INTO outbox(action_id,revision,destination,envelope,delivery_status)
+ SELECT action_id,revision,'local',envelope,'exhausted' FROM revisions WHERE action_id=?`, id)
+	}
+	exec("UPDATE outbox SET delivery_status='queued' WHERE action_id='resumed'")
+	exec("UPDATE outbox SET delivery_status='retrying',lease_until=1 WHERE action_id='active'")
+	exec("UPDATE outbox SET envelope=CAST('{}' AS BLOB) WHERE action_id='fileless'")
+	must(s.cleanup(ctx))
+	for _, id := range []string{"expired", "blocked", "after", "resumed", "fileless"} {
+		verify(id, false)
+	}
+	verify("before", true)
+	verify("active", true)
+	for id, want := range map[string]string{"after": "unknown", "resumed": "unknown", "before": "exhausted", "fileless": "exhausted", "active": "retrying"} {
+		var state string
+		must(s.db.QueryRow("SELECT delivery_status FROM outbox WHERE action_id=?", id).Scan(&state))
+		if state != want {
+			t.Fatal(id, state)
+		}
+	}
+	exec("UPDATE outbox SET lease_until=0 WHERE action_id='active'")
+	must(s.cleanup(ctx))
+	verify("active", false)
+}

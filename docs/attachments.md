@@ -151,7 +151,8 @@ stateDiagram-v2
     Ready --> Deleted: Expire or delete
     Ready --> Attached: Commit proposal
     Attached --> Attached: Edit creates a pending revision
-    Attached --> Retained: Reject, expire or finish delivery
+    Attached --> Deleted: Rejection or expiry
+    Attached --> Retained: Delivery acknowledged or unresolved
     Retained --> Deleted: File retention expires
     Deleted --> [*]
 ```
@@ -179,8 +180,20 @@ The retention worker checks for expired files every 250 ms in bounded batches.
 | Reserved or partly uploaded | 15 minutes after reservation | `files.upload.token_ttl_seconds` |
 | Uploaded and unattached | 1 hour after upload completion | `files.upload.unattached_ttl_seconds` |
 | Delivered action | 24 hours after HTTP 200 or 201 | `files.retention.delivered_seconds` |
-| Rejected or expired action | 30 days after rejection or expiry | `retention.payload_days` |
-| Unresolved delivery | 90 days after the first suspension or exhaustion of retries | `retention.unresolved_delivery_days` |
+| Rejected or expired action | On rejection or the expiry sweep | Immediate |
+| Unresolved delivery | 7 days after the first suspension or exhaustion of retries | `files.retention.unresolved_seconds` |
+
+For abandoned reservations and unused uploads, cleanup deletes the entire
+`uploads` row. The database cascades deletion to all `file_blocks`, even
+for an interrupted transfer. This frees quota and releases the reservation
+request ID. Retrying a pending reservation does not extend its deadline.
+
+Rejection deletes file bytes in the decision transaction. Expiry removes
+them during the retention sweep. Both apply to every revision. A retry
+does not reset the seven-day window. An in-flight attempt can finish.
+When unresolved files expire, delivery of a revision requiring them becomes
+`unknown` and cannot resume. Reconcile the outcome with the executor.
+Revisions without attachments keep the regular delivery retry window.
 
 The 24-hour clock starts when AwaitOK records the executor's acknowledgement.
 It applies to all files of the action, including those removed during review.

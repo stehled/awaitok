@@ -108,7 +108,8 @@
       "max_user_bytes": 52428800
     },
     "retention": {
-      "delivered_seconds": 86400
+      "delivered_seconds": 86400,
+      "unresolved_seconds": 604800
     },
     "download": {
       "token_ttl_seconds": 3600,

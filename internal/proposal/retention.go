@@ -97,6 +97,10 @@ func (s *Store) ConfigureRetention(d *catalog.Deployment) error {
 		return err
 	}
 	s.deliveredFileMillis = deliveredMillis
+	s.unresolvedFileMillis = d.Files.Retention.Unresolved * 1000
+	if s.unresolvedFileMillis == 0 {
+		s.unresolvedFileMillis = 7 * dayMillis
+	}
 	return nil
 }
 
@@ -112,6 +116,47 @@ func (s *Store) Retain(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+		}
+	}
+	return nil
+}
+
+// End retries only when the approved revision requires the deleted files.
+// An edited revision can have no files while the original still owns uploads.
+func (s *Store) expireUnresolvedFiles(ctx context.Context, tx *sql.Tx, now int64) error {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT u.action_id FROM uploads u
+ JOIN actions a ON a.id=u.action_id
+ LEFT JOIN outbox o ON o.action_id=a.id AND o.revision=a.current_revision
+ WHERE a.completed_at IS NULL AND a.unresolved_at<=? AND coalesce(o.lease_until,0)=0
+ LIMIT 16`, now-s.unresolvedFileMillis)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET delivery_status='unknown',next_attempt_at=0
+ WHERE action_id=? AND lease_until=0 AND CASE WHEN json_valid(CAST(envelope AS TEXT)) THEN json_array_length(CAST(envelope AS TEXT),'$.files')>0 ELSE 1 END`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM file_grants WHERE action_id=?", id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM uploads WHERE action_id=?", id); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -136,6 +181,15 @@ func (s *Store) cleanup(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, q, now); err != nil {
 			return err
 		}
+	}
+	// Include terminal actions retained by previous versions.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM uploads WHERE action_id IN (
+ SELECT DISTINCT u.action_id FROM uploads u JOIN actions a ON a.id=u.action_id
+ WHERE a.status IN ('expired','rejected') LIMIT 64)`); err != nil {
+		return err
+	}
+	if err := s.expireUnresolvedFiles(ctx, tx, now); err != nil {
+		return err
 	}
 	// Delete all revisions' bytes together. Keep the signed manifest until
 	// payload expiry, and allow an asynchronous receiver to use live grants.

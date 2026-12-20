@@ -299,6 +299,11 @@ func recordDecision(ctx context.Context, tx *sql.Tx, p catalog.Principal, v deta
 	if err != nil {
 		return err
 	}
+	if event == "rejected" {
+		// This also removes files belonging only to earlier revisions.
+		_, err = tx.ExecContext(ctx, "DELETE FROM uploads WHERE action_id=?", v.ID)
+		return err
+	}
 	if event != "approved" {
 		return nil
 	}
