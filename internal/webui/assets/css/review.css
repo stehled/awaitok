@@ -1,0 +1,61 @@
+details[open].editing ~ form {
+  display: none;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: .65rem 0;
+}
+
+.editor {
+  display: block;
+  background: var(--surface);
+  padding: 1rem;
+  border-radius: .6rem;
+  margin-top: .5rem;
+}
+
+.editor textarea,
+.editor select,
+.editor input[type="text"] {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: .6rem;
+  border: 1px solid #8799a9;
+  border-radius: .4rem;
+  font: inherit;
+  margin: .25rem 0 1rem;
+}
+
+.diff {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr));
+  gap: .5rem;
+}
+
+.diff pre {
+  margin: 0;
+  background: #fbeceb;
+  border-left: 3px solid #a93f39;
+}
+
+.diff pre+pre {
+  background: #e2f5ee;
+  border-color: #227755;
+}
+
+dialog {
+  position: static;
+  width: auto;
+  margin: 1.5rem 0;
+  background: #fff;
+  border: 2px solid var(--accent);
+  border-radius: .75rem;
+  color: inherit;
+}
+
+dialog h2 {
+  margin-top: 0;
+}

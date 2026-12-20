@@ -1,0 +1,35 @@
+body {
+  max-width: 42rem;
+  margin: auto;
+  padding: 1rem;
+  font: 1rem/1.5 system-ui;
+  color: var(--ink);
+  background: var(--background);
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--accent);
+}
+
+pre {
+  white-space: pre-wrap;
+}
+
+h1 {
+  font-size: 1.55rem;
+}
+
+h2 {
+  font-size: 1.15rem;
+  margin-top: 1.5rem;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+@media (max-width: 30rem) {
+  body { padding: .8rem; }
+}

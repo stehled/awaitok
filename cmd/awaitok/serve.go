@@ -75,7 +75,10 @@ func serve(path string) error {
 		}
 		return p, err
 	}))
-	review := proposal.Review(d, store, access.Verifier(cfg, cfg.UI))
+	review, err := proposal.Review(d, store, access.Verifier(cfg, cfg.UI))
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	front := server(cfg.MCP, api, reports, "mcp", 4*time.Second, 2*time.Minute)

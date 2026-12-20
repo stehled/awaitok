@@ -1,0 +1,6 @@
+{{define "component.decision"}}
+<form method="post" action="/actions/{{.ID}}/decision">
+{{template "component.version" .}}
+{{if not .BlockedRule}}<button name="decision" value="{{if .RequireConfirmation}}confirm{{else}}approve{{end}}">Approve</button>{{end}}
+<button name="decision" value="reject">Reject</button></form>
+{{end}}

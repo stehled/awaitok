@@ -1,0 +1,7 @@
+{{define "component.attempts"}}
+<h2>Delivery attempts</h2>
+{{if eq .Delivery "delivered"}}<p>The executor acknowledged delivery. This does not confirm completion.</p>
+{{else}}<p>No acknowledgment yet. The executor may already have acted.</p>{{end}}
+{{range .Attempts}}<article class="row"><strong>{{.Outcome}}</strong><time>{{.Timestamp}}</time></article>
+{{else}}No attempts recorded.{{end}}
+{{end}}

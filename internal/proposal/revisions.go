@@ -2,6 +2,7 @@ package proposal
 
 import (
 	"awaitok/internal/catalog"
+	"awaitok/internal/webui"
 	"bytes"
 	"context"
 	"database/sql"
@@ -13,12 +14,6 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
-
-type editor struct {
-	Path, Value string
-	JSON        bool
-}
-type change struct{ Path, Before, After string }
 
 // A grant on a container is not a grant on its descendants.
 func container(value any) bool {
@@ -41,7 +36,7 @@ func literal(payload map[string]any, path string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action) error {
+func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page *webui.Action) error {
 	if len(v.Envelope.Payload) == 0 {
 		return nil
 	}
@@ -50,10 +45,10 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action) error
 		return err
 	}
 	payload := data.(map[string]any)
-	v.Fields = describe("", a.Validator, payload)
+	page.Fields = webui.Describe("", a.Validator, payload)
 	var raw bytes.Buffer
 	json.Indent(&raw, v.Envelope.Payload, "", "  ")
-	v.Raw = raw.String()
+	page.Raw = raw.String()
 	if v.Revision > 1 {
 		var original []byte
 		if err := q.QueryRowContext(ctx, "SELECT envelope FROM revisions WHERE action_id=? AND revision=1", v.ID).Scan(&original); err != nil {
@@ -70,11 +65,11 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action) error
 		for _, path := range a.EditPaths {
 			before, after := literal(first.(map[string]any), path), literal(payload, path)
 			if before != after {
-				v.Changes = append(v.Changes, change{path, before, after})
+				page.Changes = append(page.Changes, webui.Change{Path: path, Before: before, After: after})
 			}
 		}
 	}
-	if v.CSRF != "" {
+	if page.CSRF != "" {
 		for _, path := range a.EditPaths {
 			value, ok, set := catalog.FieldAt(payload, path)
 			if set == nil || container(value) {
@@ -85,7 +80,7 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action) error
 			if ok && !str {
 				text = literal(payload, path)
 			}
-			v.Editors = append(v.Editors, editor{path, text, !str})
+			page.Editors = append(page.Editors, webui.NewEditor(path, a.SchemaAt(path), text, str))
 		}
 	}
 	return nil

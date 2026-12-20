@@ -2,6 +2,7 @@ package proposal
 
 import (
 	"awaitok/internal/catalog"
+	"awaitok/internal/webui"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -12,23 +13,6 @@ import (
 	"net/http"
 	"time"
 )
-
-type operation struct {
-	item
-	Connection, Delivery string
-	Events               []auditEvent
-	Attempts             []attemptRecord
-	CSRF                 string
-	Changed, Purged      bool
-	Next                 string
-}
-
-type auditEvent struct {
-	Event, Issuer, Subject, Hash, Contract, Config, Payload string
-	Revision, At                                            int64
-}
-
-func (e auditEvent) Timestamp() string { return time.UnixMilli(e.At).UTC().Format(time.RFC3339Nano) }
 
 type actionConnection struct{ actionType, connectionID string }
 
@@ -46,8 +30,12 @@ func grantedActions(d *catalog.Deployment, p catalog.Principal, permission strin
 	return grants
 }
 
-func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Verify, secret []byte) {
-	for path, permission := range map[string]string{"/history": "history", "/delivery": "retry"} {
+func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Verify, secret []byte, pages *webui.Renderer) {
+	for _, route := range []struct{ path, permission, list, detail string }{
+		{"/history", "history", webui.HistoryPage, webui.HistoryDetailPage},
+		{"/delivery", "retry", webui.DeliveriesPage, webui.DeliveryDetailPage},
+	} {
+		path, permission := route.path, route.permission
 		handler := func(w http.ResponseWriter, r *http.Request) {
 			p, err := verify(r)
 			if err != nil {
@@ -78,7 +66,7 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 			}
 			if id == "" {
 				tx.Rollback()
-				pages.ExecuteTemplate(w, permission+"List", list)
+				pages.Render(w, route.list, list)
 				return
 			}
 			if len(list) == 0 {
@@ -87,30 +75,30 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 			}
 			v := list[0]
 			if permission == "history" {
-				if err := v.history(ctx, tx); err != nil {
+				if err := loadHistory(&v, ctx, tx); err != nil {
 					http.Error(w, "unavailable", 500)
 					return
 				}
 			}
 			if v.Delivery != "" && r.Method != http.MethodPost {
-				if err := v.attempts(ctx, tx); err != nil {
+				if err := loadAttempts(&v, ctx, tx); err != nil {
 					http.Error(w, "unavailable", 500)
 					return
 				}
 			}
 			if permission == "retry" {
 				a := grants[actionConnection{v.Type, v.Connection}]
-				if err := v.prepareRetry(r, tx, d, a, secret); err != nil {
+				if err := prepareRetry(&v, r, tx, d, a, secret); err != nil {
 					http.Error(w, "unavailable", 500)
 					return
 				}
 				if r.Method == http.MethodPost {
-					v.resume(w, r, tx, p)
+					resumeDelivery(&v, w, r, tx, p)
 					return
 				}
 			}
 			tx.Rollback()
-			pages.ExecuteTemplate(w, permission, v)
+			pages.Render(w, route.detail, v)
 		}
 		mux.HandleFunc("GET "+path, handler)
 		mux.HandleFunc("GET "+path+"/{id}", handler)
@@ -121,7 +109,7 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 }
 
 // Resolve permissions from the frozen Connection, never a request parameter.
-func operationList(ctx context.Context, tx *sql.Tx, grants map[actionConnection]catalog.Action, id, permission string) ([]operation, error) {
+func operationList(ctx context.Context, tx *sql.Tx, grants map[actionConnection]catalog.Action, id, permission string) ([]webui.Operation, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.type,`+reviewStatus+`,a.current_revision,a.purged,
  coalesce(json_extract(CAST(r.envelope AS TEXT),'$.connection_id'),''),
  coalesce(o.delivery_status,'')
@@ -133,9 +121,9 @@ func operationList(ctx context.Context, tx *sql.Tx, grants map[actionConnection]
 		return nil, err
 	}
 	defer rows.Close()
-	var list []operation
+	var list []webui.Operation
 	for rows.Next() {
-		var v operation
+		var v webui.Operation
 		if err := rows.Scan(&v.ID, &v.Type, &v.Status, &v.Revision, &v.Purged, &v.Connection, &v.Delivery); err != nil {
 			return nil, err
 		}
@@ -146,7 +134,7 @@ func operationList(ctx context.Context, tx *sql.Tx, grants map[actionConnection]
 	return list, rows.Err()
 }
 
-func (v *operation) history(ctx context.Context, tx *sql.Tx) error {
+func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `SELECT a.event,a.at,a.issuer,a.subject,a.revision,r.hash,r.envelope
  FROM audit a JOIN revisions r ON r.action_id=a.action_id AND r.revision=a.revision
  WHERE a.action_id=? ORDER BY a.id DESC`, v.ID)
@@ -155,7 +143,7 @@ func (v *operation) history(ctx context.Context, tx *sql.Tx) error {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var e auditEvent
+		var e webui.AuditEvent
 		var rev detail
 		if err := rows.Scan(&e.Event, &e.At, &e.Issuer, &e.Subject, &e.Revision, &e.Hash, &rev.Bytes); err != nil {
 			return err
@@ -169,11 +157,7 @@ func (v *operation) history(ctx context.Context, tx *sql.Tx) error {
 	return rows.Err()
 }
 
-type attemptRecord struct {
-	Timestamp, Outcome string
-}
-
-func (v *operation) attempts(ctx context.Context, tx *sql.Tx) error {
+func loadAttempts(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, "SELECT started,code FROM delivery_attempts WHERE action_id=? AND revision=? ORDER BY id DESC", v.ID, v.Revision)
 	if err != nil {
 		return err
@@ -191,14 +175,14 @@ func (v *operation) attempts(ctx context.Context, tx *sql.Tx) error {
 		} else if code.Valid {
 			outcome = "No response"
 		}
-		v.Attempts = append(v.Attempts, attemptRecord{time.UnixMilli(at).UTC().Format(time.RFC3339Nano), outcome})
+		v.Attempts = append(v.Attempts, webui.Attempt{Timestamp: time.UnixMilli(at).UTC().Format(time.RFC3339Nano), Outcome: outcome})
 	}
 	return rows.Err()
 }
 
-func (v *operation) prepareRetry(r *http.Request, tx *sql.Tx, d *catalog.Deployment, a catalog.Action, secret []byte) error {
+func prepareRetry(v *webui.Operation, r *http.Request, tx *sql.Tx, d *catalog.Deployment, a catalog.Action, secret []byte) error {
 	var frozen detail
-	frozen.item = v.item
+	frozen.item = item(v.Item)
 	var target string
 	var cycle, due int64
 	var unresolved sql.NullInt64
@@ -229,7 +213,7 @@ func (v *operation) prepareRetry(r *http.Request, tx *sql.Tx, d *catalog.Deploym
 	return nil
 }
 
-func (v operation) resume(w http.ResponseWriter, r *http.Request, tx *sql.Tx, p catalog.Principal) {
+func resumeDelivery(v *webui.Operation, w http.ResponseWriter, r *http.Request, tx *sql.Tx, p catalog.Principal) {
 	if v.CSRF == "" || !hmac.Equal([]byte(r.PostForm.Get("csrf")), []byte(v.CSRF)) {
 		http.Error(w, "forbidden", 403)
 		return

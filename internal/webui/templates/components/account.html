@@ -1,0 +1,7 @@
+{{define "component.account"}}
+<h2>Execution account</h2>
+<dl><dt>Account</dt><dd>{{.Account.ConnectionLabel}}</dd>
+<dt>Connection ID</dt><dd>{{.Account.ConnectionID}}</dd>
+{{if .Account.ExternalAccountID}}<dt>External account ID</dt><dd>{{.Account.ExternalAccountID}}</dd>{{end}}
+<dt>Destination</dt><dd>{{.Account.Destination}}</dd></dl>
+{{end}}

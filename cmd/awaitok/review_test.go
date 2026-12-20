@@ -82,7 +82,16 @@ func TestReviewDetail(t *testing.T) {
 	viewer := s.token(t, "human", "viewer", nil)
 	s.page(t, viewer, "/", nil, "", 403)
 	s.page(t, viewer, path, nil, "", 403)
-	if !strings.Contains(s.page(t, user, "/", nil, "", 200), path) {
+	inbox := s.page(t, user, "/", nil, "", 200)
+	_, rest, ok := strings.Cut(inbox, `rel="stylesheet" href="`)
+	if !ok {
+		t.Fatal("missing embedded stylesheet")
+	}
+	css, _, _ := strings.Cut(rest, `"`)
+	s.page(t, user, css, nil, "", 200)
+	s.page(t, s.token(t, "agent", "demo", nil), css, nil, "", 401)
+	s.page(t, user, "/assets/templates/pages/action.html", nil, "", 404)
+	if !strings.Contains(inbox, path) {
 		t.Fatal("missing review link")
 	}
 	page := s.page(t, user, path, nil, "", 200)

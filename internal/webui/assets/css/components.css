@@ -1,0 +1,94 @@
+header {
+  font-weight: bold;
+  border-bottom: 1px solid var(--border);
+  padding: .75rem 0;
+}
+
+article, pre, dl {
+  padding: 1rem;
+  margin: 1rem 0;
+  background: var(--surface);
+  border-radius: .6rem;
+}
+
+dt {
+  font-weight: 600;
+}
+
+dd {
+  margin: 0 0 .75rem;
+  white-space: pre-wrap;
+}
+
+dd dl {
+  margin: 0;
+  padding: 0 0 0 .8rem;
+  border-left: 2px solid var(--border);
+}
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .8rem;
+  margin: 1.5rem 0;
+}
+
+button {
+  padding: .8rem 1.4rem;
+  border: 1px solid var(--accent);
+  border-radius: .5rem;
+  font: inherit;
+  color: var(--accent);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+button:first-of-type {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+
+header, nav, .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  flex-wrap: wrap;
+}
+
+nav a {
+  padding: .35rem 0;
+  text-underline-offset: .25rem;
+}
+
+article h2 {
+  margin: 0 0 .4rem;
+}
+
+article time, small {
+  font-size: .9rem;
+  color: var(--muted);
+}
+
+.state {
+  background: #e5eff9;
+  color: #164676;
+  padding: .15rem .65rem;
+  border-radius: 1rem;
+  font-weight: 600;
+}
+
+.warning {
+  border-left: .25rem solid #a95009;
+  background: #fff3dd;
+}
+
+article dl, article pre {
+  margin: 0;
+  padding: .5rem 0;
+}
+
+@media (max-width: 30rem) {
+  button { flex: 1; padding: .8rem; }
+}

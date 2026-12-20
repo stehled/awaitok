@@ -1,0 +1,25 @@
+{{define "component.editor"}}
+<details class="editing">
+  <summary>Edit payload</summary>
+  <form class="editor" method="post" action="/actions/{{.ID}}/decision">
+    {{template "component.version" .}}
+    {{range .Editors}}
+      <label>{{.Path}}
+        {{if .Options}}
+          <select name="edit:{{.Path}}">
+            {{$current := .Value}}
+            {{range .Options}}<option value="{{.}}"{{if eq . $current}} selected{{end}}>{{.}}</option>{{end}}
+          </select>
+        {{else if .InputMode}}
+          <input type="text" inputmode="{{.InputMode}}" name="edit:{{.Path}}" value="{{.Value}}">
+        {{else}}
+          {{if .JSON}} (JSON){{end}}<textarea rows="3" name="edit:{{.Path}}">
+{{.Value}}</textarea>
+        {{end}}
+      </label>
+    {{end}}
+    <p>Saving creates a pending revision. Review it before approving.</p>
+    <button name="decision" value="edit">Save revision</button>
+  </form>
+</details>
+{{end}}

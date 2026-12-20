@@ -1,0 +1,8 @@
+{{define "component.fields"}}
+<dl>
+  {{range .}}
+    <dt>{{.Label}}</dt>
+    <dd>{{if .Children}}{{template "component.fields" .Children}}{{else}}{{.Value}}{{end}}</dd>
+  {{end}}
+</dl>
+{{end}}

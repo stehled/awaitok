@@ -3,6 +3,7 @@ package proposal
 import (
 	"awaitok/internal/activity"
 	"awaitok/internal/catalog"
+	"awaitok/internal/webui"
 	"awaitok/pkg/webhook"
 	"log/slog"
 
@@ -12,87 +13,42 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"html/template"
-	"maps"
 	"net/http"
-	"slices"
 	"strconv"
-	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
-
-//go:embed review.html
-var reviewHTML string
-var pages = template.Must(template.New("review").Parse(reviewHTML))
 
 type item struct {
 	ID, Type, Status  string
 	Revision, Expires int64
 }
 
-func (i item) Deadline() string { return time.UnixMilli(i.Expires).UTC().Format(time.RFC3339) }
-
 type detail struct {
-	Proposer            catalog.Principal
-	BlockedRule         string
-	CSRF                string
-	RequireConfirmation bool
-	Confirmation        string
 	item
-	Hash     string
-	Bytes    []byte
-	Envelope webhook.Envelope
-	Fields   field
-	Raw      string
-	Editors  []editor
-	Changes  []change
+	Proposer    catalog.Principal
+	BlockedRule string
+	Hash        string
+	Bytes       []byte
+	Envelope    webhook.Envelope
 }
 
-type field struct {
-	Label, Value string
-	Children     []field
-}
-
-func describe(key string, schema *jsonschema.Schema, value any) field {
-	f := field{}
-	for schema != nil {
-		if f.Label == "" {
-			f.Label = schema.Title
-		}
-		if schema.Ref == nil {
-			break
-		}
-		schema = schema.Ref
+// Keep the raw envelope and proposer identity out of the template.
+func (v detail) page() webui.Action {
+	return webui.Action{
+		Item:        webui.Item(v.item),
+		Hash:        v.Hash,
+		BlockedRule: v.BlockedRule,
+		Account: webui.Account{
+			ConnectionLabel:   v.Envelope.ConnectionLabel,
+			ConnectionID:      v.Envelope.ConnectionID,
+			ExternalAccountID: v.Envelope.ExternalAccountID,
+			Destination:       v.Envelope.Destination,
+		},
 	}
-	if f.Label == "" {
-		f.Label = key
-	}
-	if schema == nil {
-		schema = &jsonschema.Schema{}
-	}
-	switch v := value.(type) {
-	case map[string]any:
-		for _, name := range slices.Sorted(maps.Keys(v)) {
-			f.Children = append(f.Children, describe(name, schema.Properties[name], v[name]))
-		}
-	case []any:
-		for i, child := range v {
-			f.Children = append(f.Children, describe(strconv.Itoa(i+1), schema.Items2020, child))
-		}
-	case string:
-		f.Value = v
-		return f
-	}
-	if len(f.Children) == 0 {
-		data, _ := json.Marshal(value)
-		f.Value = string(data)
-	}
-	return f
 }
 
 type queryer interface {
@@ -110,10 +66,22 @@ func loadDetail(ctx context.Context, q queryer, id string) (detail, error) {
 	return d, err
 }
 
-func Review(d *catalog.Deployment, s *Store, verify Verify) http.Handler {
+func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error) {
+	pages, err := webui.New()
+	if err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	secret := []byte(rand.Text())
-	s.operations(mux, d, verify, secret)
+	s.operations(mux, d, verify, secret, pages)
+	assets := pages.Assets()
+	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := verify(r); err != nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		assets.ServeHTTP(w, r)
+	})
 	token := func(r *http.Request, v detail) string {
 		mac := hmac.New(sha256.New, secret)
 		json.NewEncoder(mac).Encode([]string{r.Header.Get(d.Access.AssertionHeader()), v.ID, v.Hash})
@@ -138,9 +106,9 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) http.Handler {
 			return
 		}
 		defer rows.Close()
-		var list []item
+		var list []webui.Item
 		for rows.Next() {
-			var i item
+			var i webui.Item
 			var account string
 			if err := rows.Scan(&i.ID, &i.Type, &i.Status, &i.Revision, &i.Expires, &account); err != nil {
 				http.Error(w, "inbox unavailable", 500)
@@ -154,10 +122,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) http.Handler {
 			http.Error(w, "inbox unavailable", 500)
 			return
 		}
-		pages.ExecuteTemplate(w, "inbox", struct {
-			Items []item
-			Demo  bool
-		}{list, d.Access.Demo})
+		pages.Render(w, webui.InboxPage, webui.Inbox{Items: list, Demo: d.Access.Demo})
 	})
 	mux.HandleFunc("GET /actions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := verify(r)
@@ -182,22 +147,23 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) http.Handler {
 			http.Error(w, "forbidden", 403)
 			return
 		}
+		page := view.page()
 		if view.Status != "pending" && view.Status != "blocked" {
-			view.BlockedRule = ""
+			page.BlockedRule = ""
 			if !d.Allows(p, a, "history") || !d.AllowsConnection(p, a, view.Envelope.ConnectionID, "history") {
 				http.Error(w, "forbidden", 403)
 				return
 			}
 		} else if view.Status == "pending" || view.BlockedRule != "" {
-			view.CSRF = token(r, view)
-			view.RequireConfirmation = a.Approval.RequireConfirmation
+			page.CSRF = token(r, view)
+			page.RequireConfirmation = a.Approval.RequireConfirmation
 		}
-		if err := view.prepare(r.Context(), tx, a); err != nil {
+		if err := view.prepare(r.Context(), tx, a, &page); err != nil {
 			http.Error(w, "invalid action", 500)
 			return
 		}
 		tx.Rollback()
-		pages.ExecuteTemplate(w, "detail", view)
+		pages.Render(w, webui.ActionPage, page)
 	})
 	mux.HandleFunc("POST /actions/{id}/decision", func(w http.ResponseWriter, r *http.Request) {
 		p, err := verify(r)
@@ -273,14 +239,15 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) http.Handler {
 			http.Redirect(w, r, "/actions/"+view.ID, http.StatusSeeOther)
 			return
 		case required && op == "confirm" && len(f) == 4:
-			view.Confirmation = rand.Text()
-			_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO confirmations(action_id,issuer,subject,hash,nonce_digest) VALUES(?,?,?,?,?)`, view.ID, p.Issuer, p.Subject, view.Hash, digest([]byte(view.Confirmation)))
-			if err != nil || view.prepare(ctx, tx, a) != nil || tx.Commit() != nil {
+			page := view.page()
+			page.Confirmation = rand.Text()
+			_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO confirmations(action_id,issuer,subject,hash,nonce_digest) VALUES(?,?,?,?,?)`, view.ID, p.Issuer, p.Subject, view.Hash, digest([]byte(page.Confirmation)))
+			if err != nil || view.prepare(ctx, tx, a, &page) != nil || tx.Commit() != nil {
 				http.Error(w, "confirmation unavailable", 500)
 				return
 			}
-			view.CSRF = token(r, view)
-			pages.ExecuteTemplate(w, "detail", view)
+			page.CSRF = token(r, view)
+			pages.Render(w, webui.ActionPage, page)
 			return
 		case required && (op == "cancel" || op == "approve"):
 			if len(f) != 5 || len(f["confirmation"]) != 1 {
@@ -318,7 +285,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) http.Handler {
 		activity.Log(slog.LevelInfo, "review", "review_decided", slog.String("action_id", view.ID), slog.Int64("revision", view.Revision), slog.String("status", event))
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
-	return mux
+	return mux, nil
 }
 
 func reviewGrant(d *catalog.Deployment, p catalog.Principal, kind, connection string) (catalog.Action, bool) {

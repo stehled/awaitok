@@ -69,17 +69,34 @@ func TestExactEditPaths(t *testing.T) {
 		check(t, err)
 		var contract obj
 		check(t, json.Unmarshal(data, &contract))
-		contract["inputSchema"].(obj)["properties"].(obj)["tags"] = obj{"type": "array", "items": obj{"type": "object", "properties": obj{"a/b": obj{"type": "integer"}, "locked": obj{"type": "string"}}, "additionalProperties": false}}
+		props := contract["inputSchema"].(obj)["properties"].(obj)
+		props["active"] = obj{"type": "boolean"}
+		props["mode"] = obj{"type": "string", "enum": []string{"plain", "A&B"}}
+		props["optional"] = obj{"type": "boolean"}
+		props["tags"] = obj{"type": "array", "items": obj{"type": "object", "properties": obj{"a/b": obj{"type": "integer"}, "locked": obj{"type": "string"}}, "additionalProperties": false}}
 		data, err = json.Marshal(contract)
 		check(t, err)
 		check(t, os.WriteFile(path, data, 0600))
 		a := d["actions"].([]any)[0].(obj)
 		a["sha256"] = fmt.Sprintf("%x", sha256.Sum256(data))
-		a["edit_paths"] = []string{"/tags/0/a~1b"}
+		a["edit_paths"] = []string{"/tags/0/a~1b", "/mode", "/active", "/optional"}
 	})
-	path := proposeReview(t, s, `{"title":"Hi","content":"Body","tags":[{"a/b":1,"locked":"Keep me"}]}`)
+	path := proposeReview(t, s, `{"title":"Hi","content":"Body","mode":"A&B","active":true,"tags":[{"a/b":1,"locked":"Keep me"}]}`)
 	user := s.token(t, "human", "demo", nil)
 	page := s.page(t, user, path, nil, "", 200)
+	for _, want := range []string{
+		`inputmode="numeric" name="edit:/tags/0/a~1b" value="1"`,
+		`<select name="edit:/mode">`, `value="A&amp;B" selected`,
+		`<select name="edit:/active">`, `value="true" selected`,
+		`<textarea rows="3" name="edit:/optional">`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("missing editor markup %q in %s", want, page)
+		}
+	}
+	invalid := decisionForm(t, page, "edit")
+	invalid.Set("edit:/mode", "unlisted")
+	s.page(t, user, path+"/decision", invalid, origin, 422)
 	for _, key := range []string{"/tags", "/tags/0", "/tags/0/locked", "/tags/1/a~1b", "/title", "/connection_id"} {
 		form := decisionForm(t, page, "edit")
 		form.Set("edit:"+key, `{"locked":"changed"}`)
@@ -88,9 +105,12 @@ func TestExactEditPaths(t *testing.T) {
 	}
 	edit := decisionForm(t, page, "edit")
 	edit.Set("edit:/tags/0/a~1b", "9007199254740993")
+	edit.Set("edit:/active", "false")
+	edit.Set("edit:/mode", "plain")
+	edit.Set("edit:/optional", "")
 	s.page(t, user, path+"/decision", edit, origin, 303)
 	next := s.page(t, user, path, nil, "", 200)
-	if !strings.Contains(next, "Keep me") || !strings.Contains(next, "9007199254740993") {
+	if !strings.Contains(next, `value="false" selected`) || !strings.Contains(next, `value="plain" selected`) || !strings.Contains(next, "Keep me") || !strings.Contains(next, "9007199254740993") {
 		t.Fatal(next)
 	}
 }

@@ -1,0 +1,6 @@
+{{define "component.diff"}}
+<h2>Changes since revision 1</h2>
+{{range .Changes}}<h3>{{.Path}}</h3><div class="diff"><pre><b>Original</b>
+{{.Before}}</pre><pre><b>Current</b>
+{{.After}}</pre></div>{{else}}Identical to the original.{{end}}
+{{end}}

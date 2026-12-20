@@ -29,6 +29,12 @@ request() { curl --retry 4 --retry-connrefused --retry-delay 1 -fsS -H 'Host: lo
 request --retry-all-errors "$base/" | grep 'Create sample proposal'
 request -X POST -H 'Origin: http://localhost:8081' "$base/demo/sample"
 request "$base/" > "$AWAITOK_HOME/inbox"
+styles=$(grep -oE '/assets/[0-9a-f]{64}/css/[a-z]+\.css' "$AWAITOK_HOME/inbox")
+test "$(printf '%s\n' "$styles" | wc -l)" -eq 4
+while read -r stylesheet; do
+  request "$base$stylesheet" > "$AWAITOK_HOME/style.css"
+  test -s "$AWAITOK_HOME/style.css"
+done <<< "$styles"
 test "$(grep -oE '/actions/[0-9a-f-]+' "$AWAITOK_HOME/inbox" | wc -l)" -eq 2
 action=$(grep -oE '/actions/[0-9a-f-]+' "$AWAITOK_HOME/inbox" | sed -n '1p')
 request "$base$action" > "$AWAITOK_HOME/form"
