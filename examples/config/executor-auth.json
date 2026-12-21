@@ -1,0 +1,8 @@
+{
+  "mode": "signature",
+  "profile": "ml-dsa-44",
+  "ml_dsa_44": {
+    "key_id": "executor-1",
+    "public_key_file": "keys/executor.pub"
+  }
+}

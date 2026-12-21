@@ -6,6 +6,7 @@ It defines the operation, its version and the JSON Schema for the payload.
 | File | How it is used |
 | --- | --- |
 | [note.create.json](config/note.create.json) | The publisher defines the action and payload fields. |
+| [files.json](config/files.json) and [note.files.json](config/note.files.json) | A [file-enabled deployment](../docs/attachments.md) and its pinned contract. |
 | [accounts.json](config/accounts.json) | The operator pins the contract and configures accounts, roles and delivery. |
 | [note.json](local/note.json) | The agent supplies this example payload inside the MCP tool arguments. |
 | [Local executor](local/executor/executor.go) | The receiver verifies the signed request and deduplicates delivery. |

@@ -1,6 +1,14 @@
 {{define "component.payload"}}
 <h2>{{template "icon" "file"}}Payload</h2>
 {{if .Raw}}
+{{if .Files}}
+ <h3>Attachments</h3>
+ {{$revision := .Revision}}
+ {{range .Files}}
+ <p>{{if $.FilesExpired}}{{.Filename}} · File no longer available{{else if $.CanReadFiles}}<a download href="/actions/{{$.ID}}/revisions/{{$revision}}/files/{{.ID}}">{{.Filename}}</a>{{else}}{{.Filename}}{{end}} · {{.ContentType}} · {{.Size}} bytes<br>
+ <code>{{.ID}}</code><br>SHA-256 <code data-copy>{{.SHA256}}</code></p>
+ {{end}}
+ {{end}}
   {{template "component.fields" .Fields.Children}}
   <details><summary>Raw JSON</summary><pre>{{.Raw}}</pre></details>
   {{if gt .Revision 1}}{{template "component.diff" .}}{{end}}

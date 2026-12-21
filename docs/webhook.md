@@ -4,6 +4,10 @@ An approval covers one immutable revision. AwaitOK sends its exact UTF-8 JSON by
 
 ## Signed request
 
+The template below applies to actions without attachments. A nonempty
+`files` manifest requires [two additional signed fields](attachments.md#signed-download-access).
+An executor without attachment support must reject such deliveries.
+
 The body is an object. Read [a complete example](../testdata/signatures/ed25519/vectors.json) by decoding the first case's `body` from standard base64. Preserve whitespace, escapes and member order until verification is complete.
 
 | Field | Meaning |

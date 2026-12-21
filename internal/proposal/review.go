@@ -39,7 +39,7 @@ type detail struct {
 // Keep the raw envelope out of the template.
 func (v detail) page() webui.Action {
 	return webui.Action{
-		Item:        webui.Item(v.item),
+		Item: webui.Item(v.item), Files: v.Envelope.Files,
 		Hash:        v.Hash,
 		Proposer:    v.Proposer.Subject,
 		Issuer:      v.Proposer.Issuer,
@@ -76,6 +76,9 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 	mux := http.NewServeMux()
 	secret := []byte(rand.Text())
 	s.operations(mux, d, verify, secret, pages)
+	if d.Files.Enabled {
+		mux.HandleFunc("GET /actions/{id}/revisions/{revision}/files/{file}", func(w http.ResponseWriter, r *http.Request) { s.download(w, r, d, verify) })
+	}
 	assets := pages.Assets()
 	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := verify(r); err != nil {
@@ -126,6 +129,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			return
 		}
 		page := view.page()
+		page.CanReadFiles = canRead(d, p, view.Type, view.Envelope.ConnectionID)
 		if view.Status != "pending" && view.Status != "blocked" {
 			page.BlockedRule = ""
 			if !d.Allows(p, a, "history") || !d.AllowsConnection(p, a, view.Envelope.ConnectionID, "history") {
@@ -208,6 +212,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			fields, err := saveEdit(ctx, tx, p, view, a, roles, f)
 			if len(fields) > 0 {
 				page := view.page()
+				page.CanReadFiles = canRead(d, p, view.Type, view.Envelope.ConnectionID)
 				page.CSRF = token(r, view)
 				if err := view.prepare(ctx, tx, a, &page); err != nil {
 					http.Error(w, "edit unavailable", 500)
@@ -227,6 +232,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			return
 		case required && op == "confirm" && len(f) == 4:
 			page := view.page()
+			page.CanReadFiles = canRead(d, p, view.Type, view.Envelope.ConnectionID)
 			page.Confirmation = rand.Text()
 			_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO confirmations(action_id,issuer,subject,hash,nonce_digest) VALUES(?,?,?,?,?)`, view.ID, p.Issuer, p.Subject, view.Hash, digest([]byte(page.Confirmation)))
 			if err != nil || view.prepare(ctx, tx, a, &page) != nil || tx.Commit() != nil {
@@ -269,6 +275,9 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Error(w, "decision unavailable", 500)
 			return
 		}
+		if event == "rejected" {
+			s.drainDeletes(r.Context())
+		}
 		activity.Log(slog.LevelInfo, "review", "review_decided", slog.String("action_id", view.ID), slog.Int64("revision", view.Revision), slog.String("status", event))
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
@@ -291,6 +300,11 @@ func recordDecision(ctx context.Context, tx *sql.Tx, p catalog.Principal, v deta
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,?,?,?,?)`, v.ID, v.Revision, event, now, p.Issuer, p.Subject)
 	if err != nil {
+		return err
+	}
+	if event == "rejected" {
+		// This also removes files belonging only to earlier revisions.
+		_, err = tx.ExecContext(ctx, "DELETE FROM uploads WHERE action_id=?", v.ID)
 		return err
 	}
 	if event != "approved" {

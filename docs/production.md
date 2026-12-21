@@ -48,7 +48,7 @@ Allow at least 30 seconds for the bounded drain and database close.
 
 ## Upgrade and rollback
 
-1. Back up the configuration, secrets and [database](backup.md).
+1. Back up the configuration, secrets and [database and attachments](backup.md).
    `docker compose exec -T awaitok /awaitok backup --output /backups/before-upgrade.db`
    requires an unused filename.
 2. Review release notes and compare Compose files. Change AWAITOK_IMAGE

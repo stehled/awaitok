@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "signing_key_file": "/run/secrets/awaitok-ml-dsa-44",
+  "roles": {
+    "operator": [
+      {
+        "issuer": "https://your-team.cloudflareaccess.com",
+        "subject": "demo"
+      }
+    ]
+  },
+  "access": {
+    "issuer": "https://your-team.cloudflareaccess.com",
+    "keys": {},
+    "mcp": {
+      "host": "mcp.example.org",
+      "listen": "127.0.0.1:8080",
+      "audience": "replace-mcp-aud"
+    },
+    "ui": {
+      "host": "ui.example.org",
+      "listen": "127.0.0.1:8081",
+      "audience": "replace-ui-aud"
+    }
+  },
+  "connections": {
+    "local": {
+      "label": "Local notes",
+      "destination": "https://notes.example.org/hooks/notes",
+      "auth": {
+        "mode": "signature"
+      },
+      "grants": {
+        "use": [
+          "operator"
+        ],
+        "approve": [
+          "operator"
+        ],
+        "history": [
+          "operator"
+        ],
+        "retry": [
+          "operator"
+        ],
+        "read_files": [
+          "operator"
+        ]
+      },
+      "files": {
+        "enabled": true,
+        "max_files": 3,
+        "max_total_bytes": 3145728,
+        "download_token_ttl_seconds": 900
+      }
+    }
+  },
+  "actions": [
+    {
+      "type": "note.create",
+      "contract": "note.files.json",
+      "sha256": "1521cbb5166e9470aca24f263f9dd39bb1e3f18b299be3b561a4d4d0d7fb95e1",
+      "connections": [
+        "local"
+      ],
+      "grants": {
+        "propose": [
+          "operator"
+        ],
+        "approve": [
+          "operator"
+        ],
+        "history": [
+          "operator"
+        ],
+        "retry": [
+          "operator"
+        ],
+        "read_files": [
+          "operator"
+        ]
+      },
+      "edit_paths": [
+        "/title",
+        "/content",
+        "/attachments"
+      ],
+      "approval_ttl_seconds": 3600,
+      "max_attempts": 3,
+      "initial_backoff_seconds": 2,
+      "max_backoff_seconds": 60,
+      "timeout_seconds": 10,
+      "rules": []
+    }
+  ],
+  "files": {
+    "enabled": true,
+    "listen": "127.0.0.1:8083",
+    "public_base_url": "https://files.example.org",
+    "allowed_content_types": [
+      "text/plain"
+    ],
+    "max_storage_bytes": 1073741824,
+    "upload": {
+      "token_ttl_seconds": 900,
+      "unattached_ttl_seconds": 3600,
+      "max_file_bytes": 1048576,
+      "max_user_bytes": 52428800
+    },
+    "retention": {
+      "delivered_seconds": 86400,
+      "unresolved_seconds": 604800
+    },
+    "download": {
+      "token_ttl_seconds": 3600,
+      "max_concurrent_downloads": 8
+    },
+    "grants": {
+      "upload": [
+        "operator"
+      ]
+    }
+  }
+}

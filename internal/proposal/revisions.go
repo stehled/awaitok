@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -39,6 +40,11 @@ func literal(payload map[string]any, path string) string {
 func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page *webui.Action) error {
 	if len(v.Envelope.Payload) == 0 {
 		return nil
+	}
+	if len(page.Files) > 0 {
+		if err := q.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM uploads WHERE action_id=?)", v.ID).Scan(&page.FilesExpired); err != nil {
+			return err
+		}
 	}
 	data, err := jsonschema.UnmarshalJSON(bytes.NewReader(v.Envelope.Payload))
 	if err != nil {
@@ -79,9 +85,20 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 	}
 	page.Fields.MarkChanges(page.Changes)
 	if page.CSRF != "" {
+		refs, err := a.FileRefs(payload)
+		if err != nil && a.SHA256 == v.Envelope.ContractSHA256 {
+			return err
+		}
+		filePaths := map[string]bool{}
+		for i, ref := range refs {
+			filePaths[ref.Path] = true
+			if i < len(v.Envelope.Files) && v.Envelope.Files[i].ID == ref.ID && removal(a, payload, ref) != nil {
+				page.Removable = append(page.Removable, v.Envelope.Files[i])
+			}
+		}
 		for _, path := range a.EditPaths {
 			value, ok, set := catalog.FieldAt(payload, path)
-			if set == nil || container(value) {
+			if filePaths[path] || set == nil || container(value) {
 				continue
 			}
 
@@ -126,6 +143,10 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 		return nil, err
 	}
 	payload := data.(map[string]any)
+	before, err := a.FileRefs(payload)
+	if err != nil {
+		return nil, err
+	}
 	remaining := len(form) - 4
 	for _, path := range a.EditPaths {
 		values, ok := form["edit:"+path]
@@ -159,6 +180,9 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 			set(replacement)
 		}
 	}
+	if form.Has("remove") {
+		remaining--
+	}
 	if remaining != 0 {
 		return []fieldError{{"", "Only listed fields can be edited"}}, nil
 	}
@@ -167,10 +191,43 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 		collectAt(err.(*jsonschema.ValidationError), &fields, "")
 		return fields, nil
 	}
+	after, err := a.FileRefs(payload)
+	if err != nil || !slices.Equal(before, after) {
+		return []fieldError{{"", "File references cannot be changed"}}, nil
+	}
+	e := v.Envelope
+	if form.Has("remove") {
+		remove := form["remove"]
+		if len(before) != len(e.Files) {
+			return nil, errAttachment
+		}
+		e.Files = slices.Clone(e.Files)
+		count := 0
+		for i := len(before) - 1; i >= 0; i-- {
+			ref := before[i]
+			if !slices.Contains(remove, ref.ID) {
+				continue
+			}
+			drop := removal(a, payload, ref)
+			if drop == nil || e.Files[i].ID != ref.ID {
+				return []fieldError{{ref.Path, "Removal is not permitted"}}, nil
+			}
+			drop()
+			e.Files = slices.Delete(e.Files, i, i+1)
+			count++
+		}
+		if count != len(remove) {
+			return []fieldError{{"", "Invalid attachment selection"}}, nil
+		}
+		if err := a.Validator.Validate(payload); err != nil {
+			var fields []fieldError
+			collectAt(err.(*jsonschema.ValidationError), &fields, "")
+			return fields, nil
+		}
+	}
 	if rule := a.Prohibition(v.Proposer, roles, payload); rule != "" {
 		return []fieldError{{"", "Edit prohibited by rule " + rule}}, nil
 	}
-	e := v.Envelope
 	e.Payload, err = json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -198,4 +255,32 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,'edited',?,?,?)", v.ID, e.Revision, now, p.Issuer, p.Subject)
 	return nil, err
+}
+
+// Removal is limited to an editable scalar property or a direct item of
+// an editable array. Call in descending index order for multiple removals.
+func removal(a catalog.Action, payload map[string]any, ref catalog.FileRef) func() {
+	i := strings.LastIndexByte(ref.Path, '/')
+	if i < 0 {
+		return nil
+	}
+	parent, token := ref.Path[:i], ref.Path[i+1:]
+	var node any = payload
+	var set func(any)
+	if parent != "" {
+		node, _, set = catalog.FieldAt(payload, parent)
+	}
+	switch v := node.(type) {
+	case map[string]any:
+		if slices.Contains(a.EditPaths, ref.Path) {
+			key := strings.NewReplacer("~1", "/", "~0", "~").Replace(token)
+			return func() { delete(v, key) }
+		}
+	case []any:
+		index, err := strconv.Atoi(token)
+		if err == nil && index >= 0 && index < len(v) && set != nil && slices.Contains(a.EditPaths, parent) {
+			return func() { set(slices.Delete(v, index, index+1)) }
+		}
+	}
+	return nil
 }

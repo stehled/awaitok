@@ -1,8 +1,8 @@
 # Operate AwaitOK
 
 Run one process and one replica per SQLite database. Use a private local
-filesystem with locking. Protect the whole directory, including journals.
-Set AWAITOK_DATA_DIR to the writable directory containing awaitok.db for
+filesystem with locking, hard links and directory sync support. Protect the whole directory, including journals.
+Set AWAITOK_DATA_DIR to the writable directory containing `awaitok.db` and `files/` for
 both serve and backup. By default serve uses the configuration directory
 and backup uses the working directory. Back up before upgrading.
 
@@ -11,13 +11,24 @@ follow the [JWT gateway guide](gateway.md) instead of the Cloudflare steps.
 
 ## Upgrade the review database
 
-Before starting the first build with SQLite schema version 5, take a
-[verified backup](backup.md). Startup backfills the frozen Connection ID
+Before starting the first build with SQLite schema version 8, take a
+[verified backup](backup.md). Schema 8 moves attachment content to `files/`
+and adds a durable deletion queue. On upgrades from schemas 6 and 7 the
+service exports completed files and verifies their digests before dropping
+the old content table. Reserve space for the exported files and SQLite
+journal. SQLite may retain the freed pages. Keep the entire data directory
+together if you restart an interrupted upgrade.
+
+Version 7 adds the executor key fingerprint on
+download grants and a persistent record of used signature nonces. Version 6
+adds reservations and download grants. These migrations apply
+even when uploads are disabled. When upgrading from before version 5,
+startup also backfills the frozen Connection ID
 and delivery state, builds list indexes and installs transactional triggers
 for the inbox change counter and delivery state. Allow time and free disk
 space for a write transaction over the existing data.
 
-An older binary rejects version 5. For a rollback, stop writes and restore
+An older binary rejects version 8. For a rollback, stop writes and restore
 the pre-upgrade backup into a separate directory. Reconcile any decisions
 or deliveries made after that snapshot with executors before resuming.
 
@@ -117,7 +128,10 @@ Set retention globally or per action. Defaults keep payloads for 30 days
 after acknowledgment, rejection or expiry, audit for 365 days per event
 and request deduplication for 365 days after completion. An expired request
 ID can create new work. Unresolved deliveries lose bodies and retry rights
-90 days after first exhaustion or suspension by default. A manual retry
-does not extend this window. Reconcile unknown effects before proposing
+90 days after first exhaustion or suspension by default. For revisions
+requiring [attachments](attachments.md#storage-and-retention), file cleanup
+ends retries earlier, after seven days by default. Rejection and expiry
+revoke access immediately and queue removal of the files after commit.
+Action history remains available. A manual retry does not extend this window. Reconcile unknown effects before proposing
 again. Follow the [recovery drill](backup.md) before enabling restored
 workers. Backups have independent retention and may resurrect queued work.

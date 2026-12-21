@@ -55,7 +55,7 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Inbox-Version", version)
+		w.Header().Set("AwaitOK-Inbox-Version", version)
 		if r.Method == http.MethodHead {
 			return
 		}

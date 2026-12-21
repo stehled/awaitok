@@ -108,7 +108,7 @@ func TestReviewScopedPagination(t *testing.T) {
 		}
 		return w
 	}
-	version := func() string { return get("HEAD", "/").Header().Get("X-Inbox-Version") }
+	version := func() string { return get("HEAD", "/").Header().Get("AwaitOK-Inbox-Version") }
 	initial := version()
 	exec(`INSERT INTO actions(id,issuer,subject,type,status,current_revision,expires_at,connection_id)
  VALUES('secret','test','hidden','note.create','pending',1,4102444800000,'private')`)
@@ -121,7 +121,7 @@ func TestReviewScopedPagination(t *testing.T) {
 	page := get("GET", "/?page=2&status=pending")
 	body := page.Body.String()
 	v := version()
-	if v == initial || page.Header().Get("X-Inbox-Version") != v || !strings.Contains(body, "/actions/item26") || strings.Count(body, "/actions/") != 1 || strings.Contains(body, "private") {
+	if v == initial || page.Header().Get("AwaitOK-Inbox-Version") != v || !strings.Contains(body, "/actions/item26") || strings.Count(body, "/actions/") != 1 || strings.Contains(body, "private") {
 		t.Fatal(body)
 	}
 	exec("UPDATE actions SET current_revision=2 WHERE id='item26'")

@@ -121,6 +121,38 @@
           "items": {},
           "minItems": 1,
           "uniqueItems": true
+        },
+        "x-awaitok-file": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "contentTypes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9.+-]+/[a-z0-9.+-]+$"
+              }
+            },
+            "maxBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1099511627776
+            }
+          },
+          "required": [
+            "contentTypes",
+            "maxBytes"
+          ]
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "uniqueItems": {
+          "type": "boolean"
         }
       },
       "required": [],
@@ -171,6 +203,27 @@
             "required": [
               "items"
             ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "x-awaitok-file"
+            ]
+          },
+          "then": {
+            "required": [
+              "type",
+              "format"
+            ],
+            "properties": {
+              "type": {
+                "const": "string"
+              },
+              "format": {
+                "const": "uuid"
+              }
+            }
           }
         }
       ]

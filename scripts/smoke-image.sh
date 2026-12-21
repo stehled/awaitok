@@ -23,7 +23,7 @@ test -s "$AWAITOK_HOME/backups/check.db"
 docker compose down -v
 demo="$COMPOSE_PROJECT_NAME-demo"
 docker compose run --name "$demo" -d -p 127.0.0.1::8081 demo
-trap 'docker rm -f "$demo"; docker compose --profile demo down -v; rm -rf "$AWAITOK_HOME"' EXIT
+trap 'docker rm -fv "$demo"; docker compose --profile demo down -v; rm -rf "$AWAITOK_HOME"' EXIT
 base="http://$(docker port "$demo" 8081/tcp)"
 request() { curl --retry 4 --retry-connrefused --retry-delay 1 -fsS -H 'Host: localhost:8081' "$@"; }
 request --retry-all-errors "$base/" | grep 'Create sample proposal'

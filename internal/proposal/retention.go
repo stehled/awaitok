@@ -80,6 +80,10 @@ func (s *Store) ConfigureRetention(d *catalog.Deployment) error {
 		return err
 	}
 	defaults := d.Retention
+	deliveredMillis := d.Files.Retention.Delivered * 1000
+	if deliveredMillis == 0 {
+		deliveredMillis = dayMillis
+	}
 	if _, err := tx.Exec("INSERT INTO retention SELECT DISTINCT type,?,?,?,? FROM actions", defaults.Payload*dayMillis, defaults.Audit*dayMillis, defaults.Idempotency*dayMillis, defaults.Unresolved*dayMillis); err != nil {
 		return err
 	}
@@ -89,7 +93,15 @@ func (s *Store) ConfigureRetention(d *catalog.Deployment) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.deliveredFileMillis = deliveredMillis
+	s.unresolvedFileMillis = d.Files.Retention.Unresolved * 1000
+	if s.unresolvedFileMillis == 0 {
+		s.unresolvedFileMillis = 7 * dayMillis
+	}
+	return nil
 }
 
 // Sweep small batches independently of reads and replays.
@@ -109,7 +121,56 @@ func (s *Store) Retain(ctx context.Context) error {
 	return nil
 }
 
+// End retries only when the approved revision requires the deleted files.
+// An edited revision can have no files while the original still owns uploads.
+func (s *Store) expireUnresolvedFiles(ctx context.Context, tx *sql.Tx, now int64) error {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT u.action_id FROM uploads u
+ JOIN actions a ON a.id=u.action_id
+ LEFT JOIN outbox o ON o.action_id=a.id AND o.revision=a.current_revision
+ WHERE a.completed_at IS NULL AND a.unresolved_at<=? AND coalesce(o.lease_until,0)=0
+ LIMIT 16`, now-s.unresolvedFileMillis)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET delivery_status='unknown',next_attempt_at=0
+ WHERE action_id=? AND lease_until=0 AND CASE WHEN json_valid(CAST(envelope AS TEXT)) THEN json_array_length(CAST(envelope AS TEXT),'$.files')>0 ELSE 1 END`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM file_grants WHERE action_id=?", id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM uploads WHERE action_id=?", id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) cleanup(ctx context.Context) error {
+	if err := s.expireMetadata(ctx); err != nil {
+		return err
+	}
+	s.drainDeletes(ctx)
+	return nil
+}
+
+func (s *Store) expireMetadata(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -117,6 +178,9 @@ func (s *Store) cleanup(ctx context.Context) error {
 	defer tx.Rollback()
 	now := reviewNow().UnixMilli()
 	for _, q := range []string{
+		`DELETE FROM download_nonces WHERE expires<=?/1000`,
+		`DELETE FROM file_grants WHERE expires<=?/1000`,
+		`DELETE FROM uploads WHERE id IN (SELECT id FROM uploads WHERE action_id IS NULL AND expires<=?/1000 LIMIT 16)`,
 		`UPDATE actions SET status='expired' WHERE id IN (SELECT id FROM actions WHERE status IN ('pending','blocked') AND expires_at<=? LIMIT 64)`,
 		`DELETE FROM audit WHERE id IN (SELECT e.id FROM audit e JOIN actions a ON a.id=e.action_id JOIN retention USING(type) WHERE at<=?-audit_ms LIMIT 64)`,
 		`DELETE FROM delivery_attempts WHERE id IN (SELECT e.id FROM delivery_attempts e JOIN actions a ON a.id=e.action_id JOIN retention USING(type) WHERE started<=?-audit_ms AND (code IS NOT NULL OR NOT EXISTS(SELECT 1 FROM outbox o WHERE o.action_id=a.id AND o.lease_until<>0)) LIMIT 64)`,
@@ -125,6 +189,24 @@ func (s *Store) cleanup(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, q, now); err != nil {
 			return err
 		}
+	}
+	// Include terminal actions retained by previous versions.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM uploads WHERE action_id IN (
+ SELECT DISTINCT u.action_id FROM uploads u JOIN actions a ON a.id=u.action_id
+ WHERE a.status IN ('expired','rejected') LIMIT 64)`); err != nil {
+		return err
+	}
+	if err := s.expireUnresolvedFiles(ctx, tx, now); err != nil {
+		return err
+	}
+	// Delete all revisions' bytes together. Keep the signed manifest until
+	// payload expiry, and allow an asynchronous receiver to use live grants.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM uploads WHERE action_id IN (
+ SELECT DISTINCT u.action_id FROM uploads u JOIN actions a ON a.id=u.action_id
+ WHERE u.action_id IS NOT NULL AND a.delivery_state='delivered' AND a.completed_at<=?
+ AND NOT EXISTS (SELECT 1 FROM file_grants g WHERE g.action_id=u.action_id)
+ LIMIT 16)`, now-s.deliveredFileMillis); err != nil {
+		return err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT a.id,unresolved FROM actions a JOIN retention USING(type) LEFT JOIN outbox o ON a.id=o.action_id
  WHERE a.purged=0 AND coalesce(o.lease_until,0)=0 AND
@@ -156,6 +238,12 @@ func (s *Store) cleanup(ctx context.Context) error {
 		return err
 	}
 	for id, window := range ids {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM uploads WHERE action_id=?", id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM file_grants WHERE action_id=?", id); err != nil {
+			return err
+		}
 		if legacy {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM unbound_outbox WHERE action_id=?", id); err != nil {
 				return err
@@ -166,7 +254,7 @@ func (s *Store) cleanup(ctx context.Context) error {
 			return err
 		}
 		// Keep the frozen account binding and fingerprints for history authorization.
-		if _, err := tx.ExecContext(ctx, `UPDATE revisions SET envelope=CAST(json_remove(CAST(envelope AS TEXT),'$.payload') AS BLOB) WHERE action_id=?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE revisions SET envelope=CAST(json_remove(CAST(envelope AS TEXT),'$.payload','$.files') AS BLOB) WHERE action_id=?`, id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE actions SET purged=1,completed_at=coalesce(completed_at,unresolved_at+?) WHERE id=?`, window, id); err != nil {

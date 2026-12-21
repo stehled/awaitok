@@ -5,7 +5,7 @@
   <div class="review">
     <section class="panel payload">
       {{template "component.payload" .}}
-      {{if and .Editors (not .Editing) (not .Invalid)}}
+      {{if and (or .Editors .Removable) (not .Editing) (not .Invalid)}}
         <a class="back" href="/actions/{{.ID}}?edit=1#editor">Edit payload</a>
       {{end}}
     </section>

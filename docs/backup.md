@@ -1,12 +1,30 @@
 # Back up and recover AwaitOK
 
-From the directory containing the running service's awaitok.db, schedule
+Set `AWAITOK_DATA_DIR` to the service's data directory and schedule
 `awaitok backup --output /backups/awaitok.db` with a fresh filename each time.
 Use a private directory on a filesystem supporting hard links. The command
 takes a consistent SQLite snapshot during writes and publishes the completed
 file with mode 0600. It refuses to overwrite an existing path. Check the exit
 status and protect and encrypt retained copies like the live database.
-Snapshots can contain sensitive payloads even after live retention expires.
+For schema 8, a backup with completed [attachments](attachments.md) includes
+a second path beside the snapshot. For the command above the layout is
+
+```text
+/backups/
+  awaitok.db
+  awaitok.db.files/
+    ab/ab1234.blob
+```
+
+The command copies only completed files referenced by the frozen snapshot.
+It checks each size and SHA-256 before publishing the database last. If a
+concurrent purge removes a required file, retry with a fresh output name.
+Investigate repeated failures. An attachment directory alone is incomplete.
+Snapshots without completed files need no companion directory. Older schemas
+keep their original backup format.
+
+Encrypt, retain and expire both paths together. Backups can contain sensitive
+payloads and attachments after live retention expires.
 
 Separately back up deployment.json, pinned contracts and runtime settings.
 Keep signing keys, destination credentials and other referenced secret files
@@ -16,7 +34,10 @@ deduplication records as well.
 ## Recovery drill
 
 1. Keep workers stopped and block outbound traffic. Copy the snapshot to
-   awaitok.db in an empty private directory with mode 0600. Never reuse
+   `awaitok.db` (mode 0600) in an empty private data directory. Copy
+   `<snapshot>.files/` when present to `files/` beside the restored database.
+   Keep directories at 0700 and files at 0600, owned by the service user.
+   Startup checks all completed files before workers run. Never reuse
    journal, WAL or SHM files from another database. Restore matching
    configuration and secrets and run `awaitok validate`.
 2. Offline, run `sqlite3 -readonly awaitok.db 'PRAGMA integrity_check;'`

@@ -1,7 +1,7 @@
 {{define "component.editor"}}
 <section id="editor" class="editing panel" aria-labelledby="edit-title">
   <h2 id="edit-title">Edit payload</h2>
-  {{if .Editors}}
+  {{if or .Editors .Removable}}
   <form class="editor" method="post" action="/actions/{{.ID}}/decision">
     {{template "component.version" .}}
     {{if .Invalid}}
@@ -9,6 +9,9 @@
         <strong>Revision not saved</strong>
         {{range .Errors}}<p>{{.}}</p>{{end}}
       </div>
+    {{end}}
+    {{range .Removable}}
+      <label><input type="checkbox" name="remove" value="{{.ID}}"> Remove {{.Filename}} · {{.ID}}</label>
     {{end}}
     {{range $index, $field := .Editors}}
       <label>{{if .Label}}{{.Label}} · {{end}}{{.Path}}

@@ -43,7 +43,7 @@ func (s *Store) Deliver(ctx, active context.Context, d *catalog.Deployment, sign
 		c := d.Connections[v.Envelope.ConnectionID]
 		a := actions[v.Type]
 		activity.Log(slog.LevelInfo, "delivery", "delivery_attempt", slog.String("action_id", v.ID), slog.Int64("revision", v.Revision), slog.Int("attempt", attempt))
-		code, retryAfter := send(active, client, v, c, signers[c.SignatureProfile], seconds(uint64(a.TimeoutSeconds)))
+		code, retryAfter := s.send(active, client, v, c, signers[c.SignatureProfile], seconds(uint64(a.TimeoutSeconds)))
 		state := "delivered"
 		var due int64
 		if code != http.StatusOK && code != http.StatusCreated {
@@ -62,10 +62,10 @@ func (s *Store) Deliver(ctx, active context.Context, d *catalog.Deployment, sign
 
 // Do not schedule a resumed attempt past its original retention boundary.
 // Network leases run on real time even when tests advance the review clock.
-func limitRetry(ctx context.Context, tx *sql.Tx, id string, state string, due int64) (string, int64, error) {
+func (s *Store) limitRetry(ctx context.Context, tx *sql.Tx, v detail, state string, due int64) (string, int64, error) {
 	if state == "retrying" {
 		var cutoff sql.NullInt64
-		if err := tx.QueryRowContext(ctx, "SELECT unresolved_at+unresolved FROM actions JOIN retention USING(type) WHERE id=?", id).Scan(&cutoff); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT unresolved_at+CASE WHEN ? THEN min(unresolved,?) ELSE unresolved END FROM actions JOIN retention USING(type) WHERE id=?`, len(v.Envelope.Files) > 0, s.unresolvedFileMillis, v.ID).Scan(&cutoff); err != nil {
 			return "", 0, err
 		}
 		if cutoff.Valid && reviewNow().Add(time.Until(time.Unix(0, due))).UnixMilli() >= cutoff.Int64 {
@@ -83,7 +83,7 @@ func (s *Store) finishAttempt(ctx context.Context, v detail, attempt int, state 
 		return err
 	}
 	defer tx.Rollback()
-	state, due, err = limitRetry(ctx, tx, v.ID, state, due)
+	state, due, err = s.limitRetry(ctx, tx, v, state, due)
 	if err != nil {
 		return err
 	}
@@ -136,13 +136,15 @@ func (s *Store) claim(ctx context.Context, d *catalog.Deployment, actions map[st
 		state = "exhausted"
 	case json.Unmarshal(v.Bytes, &v.Envelope) != nil || destination != v.Envelope.Destination || !v.current(a, d):
 		state = "suspended"
+	case unresolved.Valid && len(v.Envelope.Files) > 0 && unresolved.Int64 <= reviewNow().UnixMilli()-s.unresolvedFileMillis:
+		state = "exhausted"
 	case attempts >= a.MaxAttempts:
 		state = "exhausted"
 	case lease != 0:
 		// A crashed sender could not record its outcome. Use the end of
 		// its lease as the failure time, even if we started much later.
 		state = "retrying"
-		state, due, err = limitRetry(ctx, tx, v.ID, state, nextAttempt(lease, a, attempts, ""))
+		state, due, err = s.limitRetry(ctx, tx, v, state, nextAttempt(lease, a, attempts, ""))
 		if err != nil {
 			return v, 0, err
 		}
@@ -170,10 +172,21 @@ func (s *Store) claim(ctx context.Context, d *catalog.Deployment, actions map[st
 	return v, attempts + 1, tx.Commit()
 }
 
-func send(ctx context.Context, client *http.Client, v detail, c catalog.Connection, signer webhook.Signer, timeout time.Duration) (int, string) {
+func (s *Store) send(ctx context.Context, client *http.Client, v detail, c catalog.Connection, signer webhook.Signer, timeout time.Duration) (int, string) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := signer.NewRequest(ctx, c.Destination, fmt.Sprintf("%s.%d", v.ID, v.Revision), v.Bytes, time.Now())
+	var access webhook.FileAccess
+	if len(v.Envelope.Files) > 0 {
+		if !c.Files.Enabled {
+			return 0, ""
+		}
+		access = webhook.FileAccess{Token: newToken("akd_"), Expires: time.Now().Unix() + c.Files.TTL}
+		_, err := s.db.ExecContext(ctx, "INSERT INTO file_grants(token_hash,action_id,revision,connection,expires,executor_pin) VALUES(?,?,?,?,?,?)", digest([]byte(access.Token)), v.ID, v.Revision, v.Envelope.ConnectionID, access.Expires, c.ExecutorAuth.Fingerprint)
+		if err != nil {
+			return 0, ""
+		}
+	}
+	req, err := signer.NewFileRequest(ctx, c.Destination, fmt.Sprintf("%s.%d", v.ID, v.Revision), v.Bytes, time.Now(), access)
 	if err != nil || c.Auth.Apply(req.Header) != nil {
 		return 0, ""
 	}
