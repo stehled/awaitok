@@ -3,10 +3,9 @@ package proposal
 import (
 	"awaitok/internal/catalog"
 	"awaitok/pkg/webhook"
-	"context"
-	"crypto/sha256"
+	"bufio"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -14,11 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
-
-const blockSize = 256 << 10
 
 func bearer(r *http.Request, prefix string) string {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -32,14 +28,14 @@ func (s *Store) Files(d *catalog.Deployment) http.Handler {
 	mux := http.NewServeMux()
 	f := d.Files
 	origin, _ := url.Parse(f.PublicBaseURL)
-	var writing sync.Map
+
 	mux.HandleFunc("PUT /v1/uploads/{file}/content", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("file")
-		if _, ok := writing.LoadOrStore(id, true); ok {
+		if _, ok := s.writing.LoadOrStore(id, true); ok {
 			http.Error(w, "busy", http.StatusConflict)
 			return
 		}
-		defer writing.Delete(id)
+		defer s.writing.Delete(id)
 		s.upload(w, r, d, id)
 	})
 	mux.HandleFunc("GET /v1/actions/{id}/revisions/{revision}/files/{file}", func(w http.ResponseWriter, r *http.Request) {
@@ -83,72 +79,36 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, d *catalog.Deploy
 		http.Error(w, "metadata mismatch", http.StatusBadRequest)
 		return
 	}
-	if _, err = s.db.ExecContext(ctx, "DELETE FROM file_blocks WHERE file_id=?", id); err != nil {
-		http.Error(w, "storage unavailable", http.StatusInternalServerError)
+	body := bufio.NewReader(r.Body)
+	prefix, err := body.Peek(int(min(size, 512)))
+	if err != nil {
+		http.Error(w, "incomplete upload", http.StatusBadRequest)
 		return
 	}
-	hash := sha256.New()
-	buf := make([]byte, blockSize)
-	for offset := int64(0); offset < size; offset += blockSize {
-		chunk := buf[:min(int64(blockSize), size-offset)]
-		if _, err = io.ReadFull(r.Body, chunk); err != nil {
+	detected, _, _ := mime.ParseMediaType(http.DetectContentType(prefix))
+	if detected != kind {
+		http.Error(w, "content type mismatch", http.StatusUnsupportedMediaType)
+		return
+	}
+	sha, err := s.blobs.Put(ctx, id, size, body)
+	if err != nil {
+		s.discardPending(id)
+		if errors.Is(err, io.ErrUnexpectedEOF) {
 			http.Error(w, "incomplete upload", http.StatusBadRequest)
 			return
 		}
-		if offset == 0 {
-			detected, _, _ := mime.ParseMediaType(http.DetectContentType(chunk))
-			if detected != kind {
-				http.Error(w, "content type mismatch", http.StatusUnsupportedMediaType)
-				return
-			}
-		}
-		hash.Write(chunk)
-		_, err = s.db.ExecContext(ctx, "INSERT INTO file_blocks(file_id,part,data) VALUES(?,?,?)", id, offset/blockSize, chunk)
-		if err != nil {
-			http.Error(w, "storage unavailable", http.StatusInternalServerError)
-			return
-		}
+		http.Error(w, "storage unavailable", http.StatusInternalServerError)
+		return
 	}
 	now := time.Now().Unix()
 	var stored string
-	err = s.db.QueryRowContext(ctx, `UPDATE uploads SET sha=?,token_hash=NULL,expires=? WHERE id=? AND token_hash=? AND expires>? AND sha='' RETURNING id`, fmt.Sprintf("%x", hash.Sum(nil)), now+f.Upload.Unattached, id, token, now).Scan(&stored)
+	err = s.db.QueryRowContext(ctx, `UPDATE uploads SET sha=?,token_hash=NULL,expires=? WHERE id=? AND token_hash=? AND expires>? AND sha='' RETURNING id`, sha, now+f.Upload.Unattached, id, token, now).Scan(&stored)
 	if err != nil {
+		s.discardPending(id)
 		http.Error(w, "reservation changed", http.StatusConflict)
 		return
 	}
 	w.WriteHeader(http.StatusCreated)
-}
-
-// ReadAt keeps database locks out of network writes, including Range requests.
-type fileReader struct {
-	part  int64
-	block []byte
-	ctx   context.Context
-	store *Store
-	id    string
-}
-
-func (b *fileReader) ReadAt(p []byte, off int64) (int, error) {
-	n := 0
-	for len(p) > 0 {
-		if b.block == nil || off/blockSize != b.part {
-			var block []byte
-			if err := b.store.db.QueryRowContext(b.ctx, "SELECT data FROM file_blocks WHERE file_id=? AND part=?", b.id, off/blockSize).Scan(&block); err != nil {
-				return n, err
-			}
-			b.block, b.part = block, off/blockSize
-		}
-		block := b.block
-		start := off % blockSize
-		if start >= int64(len(block)) {
-			return n, io.ErrUnexpectedEOF
-		}
-		count := copy(p, block[start:])
-		n += count
-		off += int64(count)
-		p = p[count:]
-	}
-	return n, nil
 }
 
 func canRead(d *catalog.Deployment, p catalog.Principal, kind, conn string) bool {
@@ -216,13 +176,19 @@ func (s *Store) download(w http.ResponseWriter, r *http.Request, d *catalog.Depl
 			http.NotFound(w, r)
 			return
 		}
+		content, err := s.blobs.Open(ctx, file)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer func() { _ = content.Close() }()
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Filename}))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("ETag", strconv.Quote(f.SHA256))
-		http.ServeContent(w, r, "", time.Time{}, io.NewSectionReader(&fileReader{ctx: ctx, store: s, id: file}, 0, f.Size))
+		http.ServeContent(w, r, "", time.Time{}, content)
 		return
 	}
 	http.NotFound(w, r)

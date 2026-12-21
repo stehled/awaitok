@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"awaitok/internal/proposal"
 	"awaitok/pkg/webhook"
 	"bytes"
 	"crypto/mldsa"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -212,7 +214,10 @@ func attachmentDelivery(t *testing.T, signer *webhook.Signer) {
 	part, err := io.ReadAll(resp.Body)
 	check(t, err)
 	if resp.StatusCode != http.StatusPartialContent || string(part) != content[262140:262150] {
-		t.Fatal("range across blocks")
+		t.Fatal("incorrect byte range")
+	}
+	if signer == nil {
+		checkAttachmentBackup(t, s, file.ID, content)
 	}
 	if signer != nil {
 		replay, err := client.Do(req.Clone(t.Context()))
@@ -220,6 +225,50 @@ func attachmentDelivery(t *testing.T, signer *webhook.Signer) {
 		check(t, replay.Body.Close())
 		if replay.StatusCode != http.StatusNotFound {
 			t.Fatal("accepted replayed executor signature")
+		}
+	}
+}
+
+func checkAttachmentBackup(t *testing.T, s *service, id, content string) {
+	t.Helper()
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "awaitok.db")
+	backup := func(name string) error {
+		cmd := exec.Command(s.cmd.Path, "backup", "--output", name)
+		cmd.Dir = s.cmd.Dir
+		return cmd.Run()
+	}
+	check(t, backup(dest))
+	raw, err := os.ReadFile(dest)
+	check(t, err)
+	if bytes.Contains(raw, []byte(content[:2048])) || bytes.Contains(raw, []byte("file_blocks")) {
+		t.Fatal("content stored in metadata snapshot")
+	}
+	rel := filepath.Join(id[:2], id+".blob")
+	copied, err := os.ReadFile(filepath.Join(dest+".files", rel))
+	check(t, err)
+	if string(copied) != content {
+		t.Fatal("backup differs from approved content")
+	}
+	if store, err := proposal.Open(dest); err == nil {
+		check(t, store.Close())
+		t.Fatal("restored database without files")
+	}
+	check(t, os.Remove(filepath.Join(dir, "files")))
+	check(t, os.Rename(dest+".files", filepath.Join(dir, "files")))
+	restored, err := proposal.Open(dest)
+	check(t, err)
+	check(t, restored.Close())
+	// Damage only the isolated test instance after the last delivery.
+	source := filepath.Join(s.cmd.Dir, "files", rel)
+	check(t, os.WriteFile(source, []byte(strings.Repeat("x", len(content))), 0600))
+	broken := filepath.Join(dir, "broken.db")
+	if backup(broken) == nil {
+		t.Fatal("published corrupt snapshot")
+	}
+	for _, path := range []string{broken, broken + ".files"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("incomplete backup left behind", path)
 		}
 	}
 }

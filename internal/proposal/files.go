@@ -27,10 +27,6 @@ CREATE TABLE uploads(
  UNIQUE(issuer,subject,request_id)
 );
 CREATE INDEX upload_action ON uploads(action_id,expires);
-CREATE TABLE file_blocks(
- file_id TEXT REFERENCES uploads(id) ON DELETE CASCADE,
- part INTEGER, data BLOB NOT NULL, PRIMARY KEY(file_id,part)
-) WITHOUT ROWID;
 CREATE TABLE file_grants(
  token_hash TEXT PRIMARY KEY,action_id TEXT NOT NULL, revision INTEGER NOT NULL,
  connection TEXT NOT NULL,expires INTEGER NOT NULL
@@ -119,6 +115,7 @@ func (s *Store) fileTools(server *mcp.Server, d *catalog.Deployment, p catalog.P
 				if s.db.QueryRowContext(ctx, "DELETE FROM uploads WHERE id=? AND issuer=? AND subject=? AND action_id IS NULL RETURNING id", id, p.Issuer, p.Subject).Scan(&deleted) != nil {
 					return failure("file unavailable"), nil
 				}
+				s.drainDeletes(ctx)
 				return success(map[string]string{"file_id": id, "status": "deleted"}), nil
 			}
 			var info webhook.File

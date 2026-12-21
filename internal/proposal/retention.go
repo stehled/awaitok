@@ -163,6 +163,14 @@ func (s *Store) expireUnresolvedFiles(ctx context.Context, tx *sql.Tx, now int64
 }
 
 func (s *Store) cleanup(ctx context.Context) error {
+	if err := s.expireMetadata(ctx); err != nil {
+		return err
+	}
+	s.drainDeletes(ctx)
+	return nil
+}
+
+func (s *Store) expireMetadata(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

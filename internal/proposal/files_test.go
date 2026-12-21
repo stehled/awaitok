@@ -2,6 +2,8 @@ package proposal
 
 import (
 	"awaitok/internal/catalog"
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +11,26 @@ import (
 	"time"
 )
 
+func putTestFile(t *testing.T, s *Store, id string) {
+	t.Helper()
+	if _, err := s.blobs.Put(t.Context(), id, 1, strings.NewReader("a")); err != nil {
+		t.Fatal(err)
+	}
+}
+func hasTestFile(t *testing.T, s *Store, id string) bool {
+	t.Helper()
+	f, err := s.blobs.Open(t.Context(), id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
 func TestReservationLifecycle(t *testing.T) {
 	s, _ := reviewFixture(t)
 	p := catalog.Principal{Issuer: "demo", Subject: "author"}
@@ -59,9 +81,8 @@ func TestReservationLifecycle(t *testing.T) {
 	if err := s.cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	var left int
-	if err := s.db.QueryRow("SELECT count(*) FROM file_blocks").Scan(&left); err != nil || left != 0 {
-		t.Fatal("orphaned blocks", left, err)
+	if hasTestFile(t, s, id) {
+		t.Fatal("orphaned object")
 	}
 	if s.reserve(t.Context(), p, f, a).IsError {
 		t.Fatal("quota not released")
@@ -120,9 +141,7 @@ func TestDeliveredFileRetention(t *testing.T) {
  VALUES(?1,'demo','author','note.txt','text/plain',1,'hash',0,?1)`, tc.id); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = s.db.Exec("INSERT INTO file_blocks VALUES(?,0,x'61')", tc.id); err != nil {
-			t.Fatal(err)
-		}
+		putTestFile(t, s, tc.id)
 		if tc.grant {
 			if _, err = s.db.Exec("INSERT INTO file_grants(token_hash,action_id,revision,connection,expires) VALUES('hash',?,1,'local',?)", tc.id, now/1000+60); err != nil {
 				t.Fatal(err)
@@ -131,8 +150,9 @@ func TestDeliveredFileRetention(t *testing.T) {
 		if err = s.cleanup(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		var kept, purged bool
-		if err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM file_blocks WHERE file_id=?1),purged FROM actions WHERE id=?1", tc.id).Scan(&kept, &purged); err != nil || kept != tc.keep || purged {
+		kept := hasTestFile(t, s, tc.id)
+		var purged bool
+		if err = s.db.QueryRow("SELECT purged FROM actions WHERE id=?", tc.id).Scan(&purged); err != nil || kept != tc.keep || purged {
 			t.Fatal(tc.id, kept, purged, err)
 		}
 	}
@@ -167,18 +187,19 @@ func TestUnusedFileRowsRemoved(t *testing.T) {
 			t.Fatal(err)
 		}
 		if id != "reserved" {
-			if _, err = s.db.Exec("INSERT INTO file_blocks VALUES(?,0,x'61')", id); err != nil {
-				t.Fatal(err)
-			}
+			putTestFile(t, s, id)
 		}
 	}
 	if err = s.cleanup(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{"SELECT group_concat(id) FROM uploads", "SELECT group_concat(file_id) FROM file_blocks"} {
-		var remaining string
-		if err = s.db.QueryRow(query).Scan(&remaining); err != nil || remaining != "live" {
-			t.Fatal(query, remaining, err)
+	var remaining string
+	if err = s.db.QueryRow("SELECT group_concat(id) FROM uploads").Scan(&remaining); err != nil || remaining != "live" {
+		t.Fatal(remaining, err)
+	}
+	for _, id := range []string{"reserved", "partial", "ready", "live"} {
+		if hasTestFile(t, s, id) != (id == "live") {
+			t.Fatal("wrong file cleanup", id)
 		}
 	}
 	p := catalog.Principal{Issuer: "demo", Subject: "author"}
@@ -207,13 +228,13 @@ func TestTerminalFileCleanup(t *testing.T) {
 		exec(`INSERT INTO revisions VALUES(?,1,CAST('{"payload":{},"files":[{"id":"f"}]}' AS BLOB),'hash')`, id)
 		exec(`INSERT INTO uploads(id,issuer,subject,filename,mime,size,sha,expires,action_id)
  VALUES(?1,'demo','author','note.txt','text/plain',1,'hash',0,?1)`, id)
-		exec("INSERT INTO file_blocks VALUES(?,0,x'61')", id)
+		putTestFile(t, s, id)
 	}
 	verify := func(id string, keep bool) {
 		t.Helper()
-		var upload, block, purged bool
-		must(s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM uploads WHERE action_id=?1),
- EXISTS(SELECT 1 FROM file_blocks WHERE file_id=?1),purged FROM actions WHERE id=?1`, id).Scan(&upload, &block, &purged))
+		var upload, purged bool
+		block := hasTestFile(t, s, id)
+		must(s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM uploads WHERE action_id=?1),purged FROM actions WHERE id=?1", id).Scan(&upload, &purged))
 		if upload != keep || block != keep || purged {
 			t.Fatalf("%s: upload=%t block=%t purged=%t", id, upload, block, purged)
 		}
@@ -223,6 +244,7 @@ func TestTerminalFileCleanup(t *testing.T) {
 	must(err)
 	must(recordDecision(ctx, tx, catalog.Principal{Subject: "reviewer"}, detail{item: item{ID: "reject", Revision: 1}}, now, "rejected"))
 	must(tx.Commit())
+	s.drainDeletes(ctx)
 	verify("reject", false)
 	add("expired", "pending")
 	add("blocked", "blocked")

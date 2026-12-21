@@ -275,6 +275,9 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Error(w, "decision unavailable", 500)
 			return
 		}
+		if event == "rejected" {
+			s.drainDeletes(r.Context())
+		}
 		activity.Log(slog.LevelInfo, "review", "review_decided", slog.String("action_id", view.ID), slog.Int64("revision", view.Revision), slog.String("status", event))
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})

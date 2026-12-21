@@ -13,11 +13,11 @@ Run the [integration test](../cmd/awaitok/files_test.go) from the repository roo
 go test -count=1 -v -run '^TestAttachmentDelivery$' ./cmd/awaitok
 ```
 
-It starts AwaitOK, a local HTTP receiver and a temporary SQLite database.
+It starts AwaitOK, a local HTTP receiver and a temporary data directory.
 It uploads two synthetic files, removes one in review, rejects the stale
 approval and delivers the second revision. The receiver returns 503 once,
 then 201. The test verifies both grants after acknowledgement, byte ranges
-across SQLite blocks and denial of access to the removed file.
+from disk and denial of access to the removed file.
 
 ## Configuration
 
@@ -81,11 +81,13 @@ sequenceDiagram
     participant M as MCP
     participant F as Files API
     participant S as SQLite
+    participant D as File storage
     A->>M: create_upload(filename, content_type, size, request_id)
     M->>S: Reserve quota and store token hash
     M-->>A: file_id, PUT URL, token, expiry
     A->>F: PUT raw bytes with upload token
-    F->>S: Write blocks, finalize SHA-256, consume token
+    F->>D: Stream bytes, verify length, sync and publish
+    F->>S: Commit SHA-256 and consume token
     F-->>A: 201 Created
     A->>M: propose_note_create(connection, payload with file_id)
     M->>S: Check owner and limits, bind manifest to revision 1
@@ -141,7 +143,7 @@ same principal share that identity. The caller needs the normal action
 the original proposal after a reviewer edits it returns the same action.
 Another proposal must obtain its own files.
 
-## Review and retention
+## Review
 
 ```mermaid
 stateDiagram-v2
@@ -171,7 +173,22 @@ The resulting payload must validate again. Reviewers cannot replace IDs or
 add files. Removed files remain available to authorized history readers for
 the original revision. The new revision requires a separate approval.
 
-SQLite stores 256 KiB blocks and hashes of random 256-bit capability tokens.
+## Storage and retention
+
+AwaitOK streams attachments through the internal `blob.Store` interface.
+The bundled filesystem implementation stores each file beside the database
+under `files/<first two ID characters>/<file_id>.blob`. Only server-generated
+IDs determine paths. Keep this directory private and outside the web root.
+SQLite tracks ownership, size, SHA-256, grants and hashes of random 256-bit
+capability tokens. Attachment content stays on disk outside SQLite.
+
+A PUT writes a private `.blob.part` file while computing SHA-256. After
+checking the length and syncing the file, AwaitOK publishes it with a hard
+link that cannot overwrite an existing file. Downloads support byte ranges.
+Startup removes incomplete writes and verifies the size and SHA-256 of every
+completed file before serving requests. Allow startup time proportional to
+the total retained bytes. Missing or corrupt files stop startup.
+
 Each owner can have at most 100 unbound reservations and ready files combined.
 The retention worker checks for expired files every 250 ms in bounded batches.
 
@@ -184,13 +201,16 @@ The retention worker checks for expired files every 250 ms in bounded batches.
 | Unresolved delivery | 7 days after the first suspension or exhaustion of retries | `files.retention.unresolved_seconds` |
 
 For abandoned reservations and unused uploads, cleanup deletes the entire
-`uploads` row. The database cascades deletion to all `file_blocks`, even
-for an interrupted transfer. This frees quota and releases the reservation
+`uploads` row. This frees quota and releases the reservation
 request ID. Retrying a pending reservation does not extend its deadline.
 
-Rejection deletes file bytes in the decision transaction. Expiry removes
-them during the retention sweep. Both apply to every revision. A retry
-does not reset the seven-day window. An in-flight attempt can finish.
+Rejection revokes access in the decision transaction. Expiry does so during
+the retention sweep. Both apply to every revision. Each deleted upload
+queues its file ID in the same transaction. After commit AwaitOK removes
+the file and any partial upload. Failed deletions stay queued for the next
+sweep or restart, so disk usage may temporarily exceed the quota.
+
+A retry does not reset the seven-day window. An in-flight attempt can finish.
 When unresolved files expire, delivery of a revision requiring them becomes
 `unknown` and cannot resume. Reconcile the outcome with the executor.
 Revisions without attachments keep the regular delivery retry window.
@@ -293,6 +313,7 @@ sequenceDiagram
     participant A as AwaitOK
     participant E as Executor
     participant S as SQLite
+    participant D as File storage
     A->>S: Save token hash, executor key fingerprint and scope
     A->>E: POST signed by AwaitOK with temporary token
     E->>E: Verify webhook and persist job
@@ -301,6 +322,8 @@ sequenceDiagram
     A->>A: Check grant, manifest and signature
     A->>S: Claim unique nonce for this key fingerprint
     S-->>A: First use
+    A->>D: Open approved file by ID
+    D-->>A: Requested bytes
     A-->>E: File bytes
     E->>E: Verify size and SHA-256
 ```

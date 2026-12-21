@@ -20,7 +20,7 @@ Persist the three environment values in .env for future sessions. The
 [image](../Dockerfile) contains a static binary, license and CA certificates.
 [Compose](../compose.yaml) drops capabilities and defaults to UID/GID 65532.
 Only setup writes configuration and keys. Serve mounts config and secrets
-read-only and writes SQLite under /install/data. The setup service runs
+read-only and stores `awaitok.db` and `files/` under `/install/data`. The setup service runs
 offline. To select hosts and issuer interactively run
 `docker compose run --rm setup setup` with /install as the root.
 

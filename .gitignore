@@ -38,6 +38,10 @@ awaitok-ed25519
 
 # SQLite volumes, journals, snapshots and logs
 /data/
+/files/
+*.db.files/
+*.blob
+*.blob.part
 /backups/
 *.db
 *.db-*

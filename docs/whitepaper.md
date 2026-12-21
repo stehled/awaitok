@@ -18,7 +18,7 @@ flowchart LR
 
 ### Scope and trust
 
-One self-hosted Go process serves the Model Context Protocol (MCP) over HTTP, renders a review UI and runs delivery workers. SQLite stores proposals, decisions and pending work on persistent storage. An external gateway authenticates callers. A separate executor holds the authority to perform an operation against its target service.
+One self-hosted Go process serves the Model Context Protocol (MCP) over HTTP, renders a review UI and runs delivery workers. SQLite stores proposals, decisions, attachment metadata and pending work. A filesystem store holds attachment content on the same persistent volume. An external gateway authenticates callers. A separate executor holds the authority to perform an operation against its target service.
 
 The design assumes a trusted deployment operator, gateway, host and executor. It gives the agent a way to request a specific operation without handing it the executor's service credentials. This control only covers operations routed through AwaitOK. An agent holding a separate write token can use that path directly.
 
@@ -200,6 +200,8 @@ AwaitOK uses different keys for identity and delivery. A gateway signs a claim a
 ### File integrity and delegated access
 
 For [attachments](attachments.md), MCP carries UUIDs. AwaitOK computes SHA-256 while receiving the raw upload. A revision binds the ordered file manifest, including byte lengths and hashes, to the payload and Connection. Reviewers can remove files only on granted paths. Removing a file creates a pending revision. Each webhook attempt signs a fresh download capability and its expiry alongside the stable body digest. The executor verifies each downloaded file against the approved manifest before committing the effect.
+
+AwaitOK streams uploads to private files, computes SHA-256 and publishes each completed file before committing its digest in SQLite. Deletion revokes access and queues the file ID in one transaction. The worker retries failed removals after commit. [Backups](backup.md) include a verified copy of the files referenced by the database snapshot.
 
 A Connection can require [executor signatures](attachments.md#executor-signatures) on downloads. AwaitOK binds the access grant to the fingerprint of the configured executor public keys. The executor proves possession of the corresponding private keys on each request. The signature covers the token, method, target URI and optional byte range. SQLite records a one-time nonce to prevent replay across restarts.
 

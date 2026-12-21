@@ -2,6 +2,7 @@ package proposal
 
 import (
 	"awaitok/internal/activity"
+	"awaitok/internal/blob"
 	"awaitok/internal/catalog"
 	"context"
 	"crypto/sha256"
@@ -12,18 +13,44 @@ import (
 	"github.com/google/uuid"
 	"log/slog"
 	_ "modernc.org/sqlite"
+	"path/filepath"
+	"sync"
 	"time"
 )
 
 var reviewNow = time.Now
 
 type Store struct {
+	blobs                blob.Store
+	writing              sync.Map
 	db                   *sql.DB
 	deliveredFileMillis  int64
 	unresolvedFileMillis int64
 }
 
 func Open(path string) (*Store, error) {
+	objects, err := blob.NewFilesystem(filepath.Join(filepath.Dir(path), "files"))
+	if err != nil {
+		return nil, err
+	}
+	return OpenWithBlobs(path, objects)
+}
+
+// OpenWithBlobs takes ownership of objects even on failure.
+func OpenWithBlobs(path string, objects blob.Store) (*Store, error) {
+	s, err := openMetadata(path, objects)
+	if err != nil {
+		_ = objects.Close()
+		return nil, err
+	}
+	if err = s.recoverFiles(); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func openMetadata(path string, objects blob.Store) (*Store, error) {
 	// A live backup holds a read lock. Let every writer connection wait for it
 	// to finish before committing, up to the same limit as the backup CLI.
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
@@ -35,18 +62,18 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := migrate(db); err != nil {
+	if err := migrate(db, objects); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, deliveredFileMillis: dayMillis, unresolvedFileMillis: 7 * dayMillis}, nil
+	return &Store{db: db, blobs: objects, deliveredFileMillis: dayMillis, unresolvedFileMillis: 7 * dayMillis}, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.db.Close(), s.blobs.Close()) }
 
 // Pre-Connection databases have user_version zero. Preserve their entire
 // outbox separately so no worker can claim a job without an account.
-func migrate(db *sql.DB) error {
+func migrate(db *sql.DB, objects blob.Store) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -68,7 +95,7 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	if version > 7 {
+	if version > 8 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if _, err := tx.Exec(schema); err != nil {
@@ -110,6 +137,20 @@ func migrate(db *sql.DB) error {
  CREATE TABLE download_nonces(executor_pin TEXT NOT NULL,nonce TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(executor_pin,nonce)) WITHOUT ROWID;
  CREATE INDEX download_nonce_expiry ON download_nonces(expires);
  PRAGMA user_version=7;`); err != nil {
+			return err
+		}
+	}
+	if version < 8 {
+		if version == 6 || version == 7 {
+			if err := exportLegacyFiles(tx, objects); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`CREATE TABLE pending_file_deletes(id TEXT PRIMARY KEY);
+ CREATE TRIGGER queue_file_delete AFTER DELETE ON uploads BEGIN
+ INSERT OR IGNORE INTO pending_file_deletes(id) VALUES(OLD.id);
+ END;
+ PRAGMA user_version=8;`); err != nil {
 			return err
 		}
 	}
@@ -333,6 +374,9 @@ func (s *Store) propose(ctx context.Context, p catalog.Principal, roles []string
 	}
 	if err := tx.Commit(); err != nil {
 		return status{}, err
+	}
+	if result.Status == "rejected" {
+		s.drainDeletes(ctx)
 	}
 	activity.Log(slog.LevelInfo, "proposal", "proposal_created", slog.String("action_id", result.ID), slog.Int("revision", 1), slog.String("status", result.Status))
 	return result, nil
