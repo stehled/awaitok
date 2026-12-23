@@ -16,6 +16,7 @@ type FileSettings struct {
 	Listen        string
 	PublicBaseURL string   `json:"public_base_url"`
 	Types         []string `json:"allowed_content_types"`
+	MinFree       int64    `json:"min_free_bytes"`
 	Storage       int64    `json:"max_storage_bytes"`
 	Grants        map[string][]string
 	Upload        struct {
@@ -45,6 +46,7 @@ type FileLimits struct {
 
 func defaultFiles() (f FileSettings) {
 	f.Listen = "127.0.0.1:8083"
+	f.MinFree = 256 << 20
 	f.Upload.TTL = 900
 	f.Upload.Unattached = 3600
 	f.Retention.Delivered = 86400

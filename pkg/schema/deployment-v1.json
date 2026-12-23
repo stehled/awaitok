@@ -24,6 +24,12 @@
             "pattern": "^[a-z0-9.+-]+/[a-z0-9.+-]+$"
           }
         },
+        "min_free_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 268435456,
+          "maximum": 1099511627776
+        },
         "max_storage_bytes": {
           "type": "integer",
           "minimum": 1,

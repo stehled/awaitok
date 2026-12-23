@@ -6,7 +6,7 @@ Use a private directory on a filesystem supporting hard links. The command
 takes a consistent SQLite snapshot during writes and publishes the completed
 file with mode 0600. It refuses to overwrite an existing path. Check the exit
 status and protect and encrypt retained copies like the live database.
-For schema 8, a backup with completed [attachments](attachments.md) includes
+For schema 8 and later, a backup with completed [attachments](attachments.md) includes
 a second path beside the snapshot. For the command above the layout is
 
 ```text

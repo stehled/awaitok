@@ -165,11 +165,17 @@ func (s *Store) reserve(ctx context.Context, p catalog.Principal, f catalog.File
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE uploads SET token_hash=? WHERE id=?", digest([]byte(token)), id)
 	case sql.ErrNoRows:
-		var total, user int64
+		var total, user, pending int64
 		var count int
-		err = tx.QueryRowContext(ctx, `SELECT coalesce(sum(size),0),coalesce(sum(size) FILTER(WHERE issuer=?1 AND subject=?2),0),count(*) FILTER(WHERE issuer=?1 AND subject=?2 AND action_id IS NULL) FROM uploads`, p.Issuer, p.Subject).Scan(&total, &user, &count)
+		err = tx.QueryRowContext(ctx, `SELECT coalesce(sum(size),0),
+ coalesce(sum(size) FILTER(WHERE issuer=?1 AND subject=?2),0),
+ coalesce(sum(size) FILTER(WHERE sha=''),0),
+ count(*) FILTER(WHERE issuer=?1 AND subject=?2 AND action_id IS NULL) FROM uploads`, p.Issuer, p.Subject).Scan(&total, &user, &pending, &count)
 		if err != nil || total+a.Size > f.Storage || user+a.Size > f.Upload.User || count >= 100 {
 			return failure("file quota exceeded")
+		}
+		if !s.hasSpace(f.MinFree, pending+a.Size) {
+			return failure("insufficient storage")
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO uploads(id,issuer,subject,filename,mime,size,request_id,token_hash,expires) VALUES(?,?,?,?,?,?,nullif(?,''),?,?)`, id, p.Issuer, p.Subject, a.Filename, a.MIME, a.Size, a.Request, digest([]byte(token)), expires)
 	}

@@ -52,6 +52,13 @@ func TestObjectCleanupSurvivesRestart(t *testing.T) {
 	if !hasTestFile(t, s, "deleted") {
 		t.Fatal("test double did not block deletion")
 	}
+	var due int64
+	if err = s.db.QueryRow("SELECT retry_at FROM pending_file_deletes WHERE id='deleted' AND attempts=1").Scan(&due); err != nil || due == 0 {
+		t.Fatal("missing retry deadline", due, err)
+	}
+	if _, err = s.db.Exec("UPDATE pending_file_deletes SET retry_at=0 WHERE attempts=1"); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -114,5 +121,58 @@ func TestUpgradeExportsLegacyAttachments(t *testing.T) {
 	}
 	if _, err = s.blobs.Put(t.Context(), "legacy", 4, strings.NewReader("xxxx")); err == nil {
 		t.Fatal("overwrote migrated data")
+	}
+}
+
+func TestDeleteFailuresCannotStarveLaterFiles(t *testing.T) {
+	s, _ := reviewFixture(t)
+	disk := s.blobs
+	s.blobs = blockedDelete{disk}
+	_, err := s.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<128)
+ INSERT INTO pending_file_deletes(id) SELECT 'stuck-'||i FROM n;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.drainDeletes(t.Context())
+	metrics, err := s.Metrics(t.Context())
+	if err != nil || !strings.Contains(metrics, "awaitok_files_delete_errors_total 128\n") || !strings.Contains(metrics, "awaitok_files_retrying_deletes 128\n") {
+		t.Fatal(metrics, err)
+	}
+	s.blobs = disk
+	putTestFile(t, s, "later")
+	if _, err = s.db.Exec("INSERT INTO pending_file_deletes(id) VALUES('later')"); err != nil {
+		t.Fatal(err)
+	}
+	s.drainDeletes(t.Context())
+	if hasTestFile(t, s, "later") {
+		t.Fatal("backlog blocked a new deletion")
+	}
+}
+
+func TestUpgradeKeepsQueuedDelete(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "awaitok.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putTestFile(t, s, "queued")
+	_, err = s.db.Exec(`DROP INDEX file_delete_due;
+ ALTER TABLE pending_file_deletes DROP COLUMN attempts;
+ ALTER TABLE pending_file_deletes DROP COLUMN retry_at;
+ INSERT INTO pending_file_deletes(id) VALUES('queued');
+ PRAGMA user_version=8;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if hasTestFile(t, s, "queued") {
+		t.Fatal("lost schema 8 deletion job")
 	}
 }

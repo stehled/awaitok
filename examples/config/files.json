@@ -101,6 +101,7 @@
       "text/plain"
     ],
     "max_storage_bytes": 1073741824,
+    "min_free_bytes": 268435456,
     "upload": {
       "token_ttl_seconds": 900,
       "unattached_ttl_seconds": 3600,

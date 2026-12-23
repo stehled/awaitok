@@ -23,6 +23,8 @@ var reviewNow = time.Now
 type Store struct {
 	blobs                blob.Store
 	writing              sync.Map
+	storage              storageStats
+	deleting             sync.Mutex
 	db                   *sql.DB
 	deliveredFileMillis  int64
 	unresolvedFileMillis int64
@@ -95,7 +97,7 @@ func migrate(db *sql.DB, objects blob.Store) error {
 			return err
 		}
 	}
-	if version > 8 {
+	if version > 9 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if _, err := tx.Exec(schema); err != nil {
@@ -151,6 +153,14 @@ func migrate(db *sql.DB, objects blob.Store) error {
  INSERT OR IGNORE INTO pending_file_deletes(id) VALUES(OLD.id);
  END;
  PRAGMA user_version=8;`); err != nil {
+			return err
+		}
+	}
+	if version < 9 {
+		if _, err := tx.Exec(`ALTER TABLE pending_file_deletes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ ALTER TABLE pending_file_deletes ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0;
+ CREATE INDEX file_delete_due ON pending_file_deletes(retry_at);
+ PRAGMA user_version=9;`); err != nil {
 			return err
 		}
 	}

@@ -96,6 +96,8 @@ func (s *Store) ConfigureRetention(d *catalog.Deployment) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.storage.minFree = d.Files.MinFree
+	s.storage.quota = d.Files.Storage
 	s.deliveredFileMillis = deliveredMillis
 	s.unresolvedFileMillis = d.Files.Retention.Unresolved * 1000
 	if s.unresolvedFileMillis == 0 {
