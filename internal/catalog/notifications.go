@@ -14,6 +14,8 @@ import (
 var placeholder = regexp.MustCompile(`{{\.(Event|ActionID|Type|ReviewURL|ExpiresAt)}}`)
 
 type Notification struct {
+	Proposer              *Principal
+	Connections           []string
 	Templates             map[string]string
 	MaxAttempts           int `json:"max_attempts"`
 	InitialBackoffSeconds int `json:"initial_backoff_seconds"`
@@ -33,6 +35,14 @@ func (d *Deployment) validateNotifications() error {
 		types = append(types, a.Type)
 	}
 	for name, n := range d.Notifications {
+		if n.Provider != "webhook" && (n.Proposer != nil || len(n.Connections) > 0) {
+			return fmt.Errorf("notification %s: proposer and connection filters require webhook", name)
+		}
+		for _, id := range n.Connections {
+			if _, ok := d.Connections[id]; !ok {
+				return fmt.Errorf("notification %s: unknown connection", name)
+			}
+		}
 		if n.Mode == "update" && n.Provider != "discord" {
 			return fmt.Errorf("notification %s: update requires discord", name)
 		}

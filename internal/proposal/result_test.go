@@ -5,6 +5,9 @@ import (
 	"awaitok/pkg/webhook"
 	"context"
 	"crypto/ed25519"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -36,6 +39,29 @@ func TestDestinationGate(t *testing.T) {
 	}
 }
 func TestExecutionResult(t *testing.T) {
+	for _, outcome := range []string{"succeeded", "failed"} {
+		t.Run(outcome, func(t *testing.T) { checkExecutionResult(t, outcome) })
+	}
+}
+func checkExecutionResult(t *testing.T, outcome string) {
+	opposite := "succeeded"
+	if outcome == "succeeded" {
+		opposite = "failed"
+	}
+	received := make(chan map[string]string, 2)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		if r.Header.Get("AwaitOK-Event-ID") != body["action_id"]+".1" {
+			t.Error("wrong notification ID")
+		}
+		received <- body
+		w.WriteHeader(204)
+	}))
+	defer endpoint.Close()
 	d, err := catalog.Load("../../examples/config/accounts.json")
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +82,17 @@ func TestExecutionResult(t *testing.T) {
 	a.Rules = []catalog.Rule{{ID: "allow", Role: "operator", Decision: "approve"}}
 	d.Actions[0] = a
 	owner := d.Roles["operator"][0]
+	n := catalog.Notification{Provider: "webhook", URL: endpoint.URL, Types: []string{a.Type}, Events: []string{"execution.failed", "execution.succeeded"}, Connections: []string{"personal"}, Proposer: &owner, TimeoutSeconds: 3, MaxAttempts: 3}
+	other := n
+	other.Proposer = &catalog.Principal{Issuer: owner.Issuer, Subject: "different"}
+	otherIssuer := n
+	otherIssuer.Proposer = &catalog.Principal{Issuer: "different", Subject: owner.Subject}
+	team := n
+	team.Connections = []string{"team"}
+	d.Notifications = map[string]catalog.Notification{"workflow": n, "other": other, "issuer": otherIssuer, "team": team}
+	if err = s.ConfigureNotifications(d); err != nil {
+		t.Fatal(err)
+	}
 	st, err := s.propose(ctx, owner, []string{"operator"}, a, "personal", c, map[string]any{"title": "note", "content": "test"}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -78,22 +115,56 @@ func TestExecutionResult(t *testing.T) {
 			t.Fatalf("got %d want %d", w.Code, want)
 		}
 	}
-	send("old", "failed", 409)
+	send("old", outcome, 409)
 	if _, err = s.db.Exec("UPDATE outbox SET delivery_status='delivered'"); err != nil {
 		t.Fatal(err)
 	}
-	send("old", "failed", 201)
-	send("new", "failed", 200)
-	send("new", "succeeded", 409)
+	send("old", outcome, 201)
+	send("new", outcome, 200)
+	send("new", opposite, 409)
 	clock = now.Add(11 * time.Second)
-	send("old", "failed", 401)
-	send("new", "failed", 200)
+	send("old", outcome, 401)
+	send("new", outcome, 200)
 	st, err = s.lookup(ctx, owner, st.ID)
-	if err != nil || st.ExecutionStatus != "failed" || st.DeliveryStatus != "delivered" {
+	if err != nil || st.ExecutionStatus != outcome || st.DeliveryStatus != "delivered" {
 		t.Fatal(st, err)
 	}
 	var count int
-	if err = s.db.QueryRow("SELECT count(*) FROM audit WHERE event='execution_failed'").Scan(&count); err != nil || count != 1 {
+	if err = s.db.QueryRow("SELECT count(*) FROM notifications").Scan(&count); err != nil || count != 1 {
+		t.Fatal("expected exactly one matching notification", count, err)
+	}
+	// A broader filter must not claim a pending event from the previous route.
+	broad := n
+	broad.Proposer = nil
+	d.Notifications["workflow"] = broad
+	if err = s.ConfigureNotifications(d); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.claimNotification(ctx, d.Access.UI.Host, "workflow", broad); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("rerouted queued event", err)
+	}
+	d.Notifications["workflow"] = n
+	if err = s.ConfigureNotifications(d); err != nil {
+		t.Fatal(err)
+	}
+	worker, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- s.publish(worker, d.Access.UI.Host, "workflow", n) }()
+	defer func() {
+		stop()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	}()
+	select {
+	case event := <-received:
+		if event["action_id"] != st.ID || event["event"] != "execution."+outcome || len(event) != 5 {
+			t.Fatal(event)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing workflow webhook")
+	}
+	if err = s.db.QueryRow("SELECT count(*) FROM audit WHERE event=?", "execution_"+outcome).Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
 }

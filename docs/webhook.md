@@ -154,6 +154,7 @@ conflicts. Invalid signatures return 401. Stale bindings, purged actions
 and wrong revisions return 404. Report before payload retention expires.
 A changed result URL or executor key requires reviewing the new binding.
 
+Configure [workflow notifications](notifications.md#resume-an-agent-workflow) to alert a runner when the outcome arrives.
 The delivery detail and the owner's `get_action` expose the outcome.
 `delivery_status` stays `delivered` even when `execution_status` is `failed`.
 If the latter is absent, no terminal report has been recorded. AwaitOK
