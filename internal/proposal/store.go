@@ -236,6 +236,10 @@ CREATE TABLE IF NOT EXISTS revisions (
  action_id TEXT REFERENCES actions(id), revision INTEGER NOT NULL,
  envelope BLOB NOT NULL, hash TEXT NOT NULL, PRIMARY KEY(action_id, revision)
 );
+CREATE TABLE IF NOT EXISTS execution_results(
+ action_id TEXT PRIMARY KEY REFERENCES actions(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL, outcome TEXT NOT NULL CHECK(outcome IN ('succeeded','failed'))
+);
 CREATE TABLE IF NOT EXISTS audit (
  id INTEGER PRIMARY KEY, action_id TEXT NOT NULL, revision INTEGER NOT NULL,
  event TEXT NOT NULL, at INTEGER NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL,
@@ -262,17 +266,18 @@ CREATE TABLE IF NOT EXISTS outbox (
 );`
 
 type status struct {
-	Reason         string `json:"reason,omitempty"`
-	Message        string `json:"message,omitempty"`
-	DeliveryStatus string `json:"delivery_status,omitempty"`
-	ReviewURL      string `json:"review_url,omitempty"`
-	ID             string `json:"action_id"`
-	Status         string `json:"status"`
+	ExecutionStatus string `json:"execution_status,omitempty"`
+	Reason          string `json:"reason,omitempty"`
+	Message         string `json:"message,omitempty"`
+	DeliveryStatus  string `json:"delivery_status,omitempty"`
+	ReviewURL       string `json:"review_url,omitempty"`
+	ID              string `json:"action_id"`
+	Status          string `json:"status"`
 }
 
 // Project deadlines between retention sweeps without triggering writes on reads.
 const reviewStatus = `CASE WHEN a.status IN ('pending','blocked') AND a.expires_at<=?1 THEN 'expired' ELSE a.status END`
-const statusColumns = `a.id,` + reviewStatus + `,coalesce(o.delivery_status,CASE WHEN a.unresolved_at IS NULL THEN '' WHEN a.purged THEN 'unknown' ELSE 'suspended' END),CASE WHEN policy.outcome='reject' THEN 'policy_rejected' ELSE '' END,coalesce(policy.public_message,'')`
+const statusColumns = `a.id,` + reviewStatus + `,coalesce(o.delivery_status,CASE WHEN a.unresolved_at IS NULL THEN '' WHEN a.purged THEN 'unknown' ELSE 'suspended' END),CASE WHEN policy.outcome='reject' THEN 'policy_rejected' ELSE '' END,coalesce(policy.public_message,''),coalesce((SELECT outcome FROM execution_results WHERE action_id=a.id AND revision=a.current_revision),'')`
 const statusJoins = ` LEFT JOIN policy_results policy ON a.id=policy.action_id
  LEFT JOIN outbox o ON a.id=o.action_id AND a.current_revision=o.revision
 `
@@ -280,7 +285,7 @@ const statusJoins = ` LEFT JOIN policy_results policy ON a.id=policy.action_id
 func (s *Store) lookup(ctx context.Context, p catalog.Principal, id string) (status, error) {
 	var result status
 	err := s.db.QueryRowContext(ctx, `SELECT `+statusColumns+` FROM actions a
-`+statusJoins+` WHERE a.id=? AND a.issuer=? AND a.subject=?`, reviewNow().UnixMilli(), id, p.Issuer, p.Subject).Scan(&result.ID, &result.Status, &result.DeliveryStatus, &result.Reason, &result.Message)
+`+statusJoins+` WHERE a.id=? AND a.issuer=? AND a.subject=?`, reviewNow().UnixMilli(), id, p.Issuer, p.Subject).Scan(&result.ID, &result.Status, &result.DeliveryStatus, &result.Reason, &result.Message, &result.ExecutionStatus)
 	return result, err
 }
 
@@ -311,7 +316,7 @@ func (s *Store) propose(ctx context.Context, p catalog.Principal, roles []string
 		var revision int64
 		var original string
 		err = tx.QueryRowContext(ctx, `SELECT `+statusColumns+`,r.fingerprint,a.current_revision FROM proposal_requests r JOIN actions a ON a.id=r.action_id
-`+statusJoins+` WHERE r.issuer=? AND r.subject=? AND r.type=? AND r.request_id=?`, reviewNow().UnixMilli(), p.Issuer, p.Subject, a.Type, requestID).Scan(&prior.ID, &prior.Status, &prior.DeliveryStatus, &prior.Reason, &prior.Message, &original, &revision)
+`+statusJoins+` WHERE r.issuer=? AND r.subject=? AND r.type=? AND r.request_id=?`, reviewNow().UnixMilli(), p.Issuer, p.Subject, a.Type, requestID).Scan(&prior.ID, &prior.Status, &prior.DeliveryStatus, &prior.Reason, &prior.Message, &prior.ExecutionStatus, &original, &revision)
 		if err == nil && fingerprint != original {
 			return status{}, errRequestConflict
 		}

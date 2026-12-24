@@ -18,9 +18,15 @@ import (
 	"github.com/google/uuid"
 )
 
+// KeyWindow limits a key to [NotBefore, NotAfter) in Unix seconds.
+// A zero bound leaves that end open.
+type KeyWindow struct{ NotBefore, NotAfter int64 }
+
 // Verifier uses only locally supplied trust settings. TargetURI must be
 // the exact external URL. Forwarding headers are ignored.
 type Verifier struct {
+	// When set, every required key ID must have a local trust window.
+	KeyWindows  map[string]KeyWindow
 	Profile     string
 	TargetURI   string
 	Ed25519Keys map[string]ed25519.PublicKey
@@ -165,6 +171,12 @@ func (v Verifier) verifyFields(r *http.Request, pattern *regexp.Regexp, ts int64
 		previousID = m[3]
 		created, _ := strconv.ParseInt(m[1], 10, 64)
 		expires, _ := strconv.ParseInt(m[2], 10, 64)
+		if v.KeyWindows != nil {
+			w, ok := v.KeyWindows[m[3]]
+			if !ok || w.NotBefore != 0 && created < w.NotBefore || w.NotAfter != 0 && ts >= w.NotAfter {
+				return false
+			}
+		}
 		if expires-created != 60 || ts < created || ts >= expires {
 			return false
 		}

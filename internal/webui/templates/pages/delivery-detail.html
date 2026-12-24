@@ -3,6 +3,7 @@
 <main id="content">
   <a class="back" href="/delivery">{{template "icon" "back"}}Delivery</a>
   <h1>Delivery · {{.Delivery}}</h1>
+  {{if .Execution}}<p>Execution · {{.Execution}}</p>{{end}}
   <p>{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br><code data-copy>{{.ID}}</code></p>
   {{if eq .Delivery "unknown"}}
     <p>{{if .Purged}}Content unavailable (purged).{{else}}Attachments expired.{{end}} Reconcile the unknown outcome before submitting a fresh proposal.</p>

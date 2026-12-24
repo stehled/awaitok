@@ -162,6 +162,9 @@ func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 }
 
 func loadAttempts(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT outcome FROM execution_results WHERE action_id=? AND revision=?),'')", v.ID, v.Revision).Scan(&v.Execution); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT started,code FROM delivery_attempts WHERE action_id=? AND revision=? ORDER BY id DESC", v.ID, v.Revision)
 	if err != nil {
 		return err

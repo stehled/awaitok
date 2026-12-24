@@ -26,6 +26,7 @@ type Management struct {
 	Metrics bool
 }
 type Deployment struct {
+	ResultListen   string `json:"result_listen"`
 	Files          FileSettings
 	Management     Management
 	Retention      Retention

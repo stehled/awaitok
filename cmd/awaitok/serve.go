@@ -83,7 +83,7 @@ func serve(path string) error {
 	defer stop()
 	front := server(cfg.MCP, api, reports, "mcp", 4*time.Second, 2*time.Minute)
 	back := server(cfg.UI, review, reports, "review", 8*time.Second, 15*time.Second)
-	results := make(chan error, 7)
+	results := make(chan error, 8)
 	health := &http.Server{Handler: management(ctx, store, d.Management.Metrics), ReadTimeout: 3 * time.Second, WriteTimeout: 4 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(httpDiagnostics{}, "", 0)}
 	defer health.Close()
 	start := func(component string, task func() error) <-chan struct{} {
@@ -101,6 +101,14 @@ func serve(path string) error {
 		return done
 	}
 	servers := []*http.Server{front, back}
+	var resultListener net.Listener
+	if d.ResultListen != "" {
+		resultListener, err = net.Listen("tcp", d.ResultListen)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = resultListener.Close() }()
+	}
 	if d.Files.Enabled {
 		l, err := net.Listen("tcp", d.Files.Listen)
 		if err != nil {
@@ -110,6 +118,11 @@ func serve(path string) error {
 		files := &http.Server{Handler: store.Files(d), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(httpDiagnostics{}, "", 0)}
 		servers = append(servers, files)
 		start("files", func() error { return files.Serve(l) })
+	}
+	if resultListener != nil {
+		callback := &http.Server{Handler: store.Results(d), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(httpDiagnostics{}, "", 0)}
+		servers = append(servers, callback)
+		start("delivery", func() error { return callback.Serve(resultListener) })
 	}
 	activity.Log(slog.LevelInfo, "service", "startup", slog.String("mcp", mcp.Addr().String()), slog.String("ui", ui.Addr().String()), slog.String("management", admin.Addr().String()))
 	defer activity.Log(slog.LevelInfo, "service", "shutdown")

@@ -3,12 +3,20 @@ package catalog
 import (
 	"awaitok/pkg/webhook"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
 )
 
+type DeliveryPolicy struct {
+	Parallel int `json:"max_in_flight"`
+	Failures int `json:"failure_threshold"`
+	Cooldown int `json:"cooldown_seconds"`
+}
 type Connection struct {
+	Delivery           DeliveryPolicy
+	ResultURL          string       `json:"result_url"`
 	ExecutorAuth       ExecutorAuth `json:"executor_auth,omitzero"`
 	Files              FileLimits   `json:"files,omitzero"`
 	Label, Destination string
@@ -21,7 +29,31 @@ type Connection struct {
 type ConnectionAuth = webhook.Credential
 
 func (d *Deployment) validateConnections() error {
+	policies := map[string]DeliveryPolicy{}
+	if d.ResultListen != "" {
+		addr, err := netip.ParseAddrPort(d.ResultListen)
+		if err != nil || addr.Port() == 0 {
+			return fmt.Errorf("invalid result listener")
+		}
+	}
 	for id, c := range d.Connections {
+		if c.ResultURL != "" {
+			u, err := url.Parse(c.ResultURL)
+			if err != nil || u.Hostname() == "" || u.User != nil || c.ResultURL != "https://"+u.Host+"/v1/results/"+id || d.ResultListen == "" || c.ExecutorAuth.Mode != "signature" {
+				return fmt.Errorf("invalid result URL or executor authentication")
+			}
+		}
+		if c.Delivery.Parallel == 0 {
+			c.Delivery.Parallel = 1
+		}
+		if c.Delivery.Cooldown == 0 {
+			c.Delivery.Cooldown = 30
+		}
+		if prior, ok := policies[c.Destination]; ok && prior != c.Delivery {
+			return fmt.Errorf("conflicting destination delivery policies")
+		}
+		policies[c.Destination] = c.Delivery
+		d.Connections[id] = c
 		target, err := url.Parse(c.Destination)
 		if err != nil || target.Hostname() == "" || target.User != nil || strings.ContainsAny(c.Destination, "?#") {
 			return fmt.Errorf("connection %s: invalid destination", id)
