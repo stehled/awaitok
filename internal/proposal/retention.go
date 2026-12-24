@@ -79,6 +79,9 @@ func (s *Store) ConfigureRetention(d *catalog.Deployment) error {
  DELETE FROM retention;`); err != nil {
 		return err
 	}
+	if err := configureDeadlines(tx, d); err != nil {
+		return err
+	}
 	defaults := d.Retention
 	deliveredMillis := d.Files.Retention.Delivered * 1000
 	if deliveredMillis == 0 {
@@ -180,6 +183,8 @@ func (s *Store) expireMetadata(ctx context.Context) error {
 	defer tx.Rollback()
 	now := reviewNow().UnixMilli()
 	for _, q := range []string{
+		`UPDATE result_deadlines SET alerted=1 WHERE execution_id IN
+ (SELECT execution_id FROM result_deadlines WHERE alerted=0 AND due<=? ORDER BY due LIMIT 64)`,
 		`DELETE FROM download_nonces WHERE expires<=?/1000`,
 		`DELETE FROM file_grants WHERE expires<=?/1000`,
 		`DELETE FROM result_grants WHERE expires<=?/1000`,

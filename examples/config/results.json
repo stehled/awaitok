@@ -56,6 +56,7 @@
         "mode": "bearer"
       },
       "result_token_ttl_seconds": 3600,
+      "result_timeout_seconds": 900,
       "delivery": {
         "max_in_flight": 2,
         "failure_threshold": 5,

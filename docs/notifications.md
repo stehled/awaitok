@@ -73,7 +73,7 @@ connection. The agent cannot choose or override the callback destination.
       "events": [
         "action.approved", "action.rejected", "action.expired",
         "delivery.delivered", "delivery.exhausted", "delivery.suspended",
-        "delivery.unknown", "execution.soft_fail", "execution.succeeded", "execution.failed"
+        "delivery.unknown", "execution.overdue", "execution.soft_fail", "execution.succeeded", "execution.failed"
       ]
     }
   }
@@ -93,6 +93,7 @@ for that route until the original scope is restored.
 | `action.rejected`, `action.expired` | Stop waiting for approval. |
 | `delivery.delivered` | The executor acknowledged receipt. |
 | `delivery.exhausted`, `delivery.suspended`, `delivery.unknown` | Investigate the outcome before repeating any operation. |
+| `execution.overdue` | The configured [result deadline](webhook.md#missing-results) passed. Reconcile before taking action. |
 | `execution.soft_fail` | The executor reported no effect. Check the current delivery state for remaining retries. |
 | `execution.succeeded`, `execution.failed` | The executor submitted an [authenticated terminal result](webhook.md#execution-results). |
 
@@ -154,7 +155,7 @@ generic receiver above, place both entries inside the same object.
 ```
 
 In update mode the selected events create the first message. Standard action and delivery transitions update that message even when
-absent from the creation list. Include `delivery.unknown`, `execution.soft_fail`, `execution.succeeded`
+absent from the creation list. Include `delivery.unknown`, `execution.overdue`, `execution.soft_fail`, `execution.succeeded`
 and `execution.failed` explicitly in `events` for the updates you need.
 An immediately approved note does not trigger either creation event above.
 Choose append mode for separate posts on subscribed events.

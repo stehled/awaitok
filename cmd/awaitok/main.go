@@ -36,6 +36,21 @@ func main() {
 func run(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
+		case "verify-delivery":
+			if len(args) != 1 {
+				return errUsage
+			}
+			return verifyDelivery(os.Stdin, os.Stdout)
+		case "configure":
+			if len(args) != 2 {
+				return errUsage
+			}
+			return configure(args[1], os.Stdin, os.Stdout)
+		case "playground":
+			if len(args) != 2 {
+				return errUsage
+			}
+			return playground(args[1], os.Stdout)
 		case "audit":
 			return auditCommand(args[1:])
 		case "contracts":
@@ -136,7 +151,7 @@ func run(args []string) error {
 	return errUsage
 }
 
-var errUsage = errors.New("usage: awaitok setup [--non-interactive] [--dir PATH] | doctor [--json] [deployment.json] | healthcheck [deployment.json] | demo | test-executor --url URL --contract FILE --payload FILE [--profile PROFILE] | files reconcile | backup --output FILE | audit export|verify | contracts discover|sign|install|verify|outdated | test-rules [--config FILE] DIR | evaluate --type TYPE --payload FILE [--role ROLE | --issuer URL --subject ID] | keygen [--alg ALGORITHM] PRIVATE PUBLIC | export-public [--alg ALGORITHM] PRIVATE | schema deployment|contract|notification|manifest|rule-test | version | init [dir] | validate [deployment.json] | serve [deployment.json]")
+var errUsage = errors.New("usage: awaitok verify-delivery | configure NEW_DIR | playground success|timeout|soft_fail|hard_fail|files | setup [--non-interactive] [--dir PATH] | doctor [--json] [deployment.json] | healthcheck [deployment.json] | demo | test-executor --url URL --contract FILE --payload FILE [--profile PROFILE] | files reconcile | backup --output FILE | audit export|verify | contracts discover|sign|install|verify|outdated | test-rules [--config FILE] DIR | evaluate --type TYPE --payload FILE [--role ROLE | --issuer URL --subject ID] | keygen [--alg ALGORITHM] PRIVATE PUBLIC | export-public [--alg ALGORITHM] PRIVATE | schema deployment|contract|notification|manifest|rule-test | version | init [dir] | validate [deployment.json] | serve [deployment.json]")
 
 // Only emit known categories. Nested configuration and transport errors may
 // contain arbitrary input, file names or credentials.

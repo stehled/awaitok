@@ -110,7 +110,19 @@ verifier.KeyWindows = map[string]webhook.KeyWindow{
 }
 ```
 
-Switch the AwaitOK key file and ID at cutover and restart. The receiver
+At cutover, atomically replace the deployment JSON with the new key file
+paths and IDs. Send `SIGHUP` to the running Go process. With Compose use
+`docker compose kill -s HUP awaitok` after confirming the new files are
+visible inside the container. A read-only directory mount lets the process
+see file replacements. Check for `signers_reloaded` in the logs.
+
+AwaitOK validates the deployment and loads all required outbound private
+keys before swapping them together. A changed set of signature profiles,
+a different key under a previously used ID for the same algorithm during
+this process, or an invalid configuration keeps the previous set active
+and logs `signer_reload_rejected`. Other configuration changes require a
+restart. Keep both public keys trusted through in-flight deliveries and
+the 60-second signature lifetime. The receiver
 checks creation against the lower bound and receipt against the exclusive
 upper bound. Remove retired keys after the overlap. Keep the approved
 signature profile unchanged. Changing pinned executor credentials for
@@ -139,6 +151,23 @@ configurations at startup. This policy allows Connections without result
 reporting. It does not force signing of file-only downloads. A signature
 route never falls back to bearer authentication. Changing mode or bearer
 lifetime changes the approval binding.
+
+### Missing results
+
+Set `result_timeout_seconds` on a Connection with `result_url`. Omission
+disables monitoring. Values range from 1 to 86400 seconds. In bearer mode
+choose a timeout below `result_token_ttl_seconds` and allow for transit
+time. Token validity starts at signing. The timer starts at HTTP 200 or
+201. The [example](../examples/config/results.json) allows 15 minutes.
+
+Each acknowledged execution keeps its deadline across restarts. On the
+first sweep past the deadline, AwaitOK records `execution_overdue`, shows
+`overdue` in Delivery and counts the execution in `awaitok_executions_overdue`.
+Subscribe to `execution.overdue` for an alert. The original delivery remains
+acknowledged. No retry, token refresh or terminal outcome follows from time
+alone. A valid late callback clears the alert. A subsequent acknowledged
+round after `soft_fail` gets its own deadline. Payload purge removes pending
+deadlines. Choose a timeout comfortably inside the retention window.
 
 ### Bearer execution results
 

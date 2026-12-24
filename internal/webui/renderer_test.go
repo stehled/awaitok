@@ -14,6 +14,14 @@ import (
 	"testing"
 )
 
+func TestTimeline(t *testing.T) {
+	op := Operation{Item: Item{Revision: 2}, Events: []AuditEvent{{At: 3, Event: "execution_succeeded"}, {At: 1, Event: "approved"}}, Attempts: []Attempt{{At: 2, Outcome: "HTTP 201"}}}
+	got := op.Timeline()
+	if len(got) != 3 || got[0].Event != "approved" || !got[1].Attempt || got[1].Revision != 2 || got[2].Event != "execution_succeeded" || op.Events[0].At != 3 {
+		t.Fatal(got)
+	}
+}
+
 func TestEmbeddedPages(t *testing.T) {
 	r, err := New()
 	if err != nil {

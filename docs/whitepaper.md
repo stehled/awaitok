@@ -2,7 +2,7 @@
 
 ## Human approval for AI agent actions
 
-Technical whitepaper · December 2026 · [Implementation baseline](https://github.com/stehled/awaitok/commit/8df71a7ffa5f14bd3d2b804d4fad28280183d24299c57751946dab622c68186c)
+Technical whitepaper · December 2026 · This edition describes the accompanying source tree.
 
 An agent drafts a note for a shared account. A reviewer corrects the text. The executor saves the corrected note, but the network drops its reply. Which text did the reviewer authorize? Which account received it? Can the service try again without creating a second note?
 
@@ -221,7 +221,7 @@ AwaitOK computes SHA-256 over the exact envelope bytes and emits a [Content-Dige
 
 The default is the post-quantum signature algorithm [ML-DSA-44](https://csrc.nist.gov/pubs/fips/204/final). An executor can instead pin [Ed25519](https://www.rfc-editor.org/rfc/rfc8032.html) or require both in hybrid mode. Hybrid verification rejects a missing signature. An incoming request cannot select a weaker verifier profile.
 
-The outbound webhook, signed file requests and signed result callbacks support ML-DSA-44, Ed25519 and hybrid verification. Optional publisher signatures and audit checkpoints use separate Ed25519 keys. TLS protects transport confidentiality. Operators must protect stored payloads, database backups and signing keys separately. Anyone controlling the signing key can forge a request. A valid signature alone cannot establish which person approved it or whether a rule did.
+AwaitOK can [rotate outbound signing keys](webhook.md#rotate-signing-keys) without restarting the HTTP server. The outbound webhook, signed file requests and signed result callbacks support ML-DSA-44, Ed25519 and hybrid verification. Optional publisher signatures and audit checkpoints use separate Ed25519 keys. TLS protects transport confidentiality. Operators must protect stored payloads, database backups and signing keys separately. Anyone controlling the signing key can forge a request. A valid signature alone cannot establish which person approved it or whether a rule did.
 
 See the [exact wire format and vectors](https://github.com/stehled/awaitok/blob/main/docs/webhook.md) and [signature implementation](https://github.com/stehled/awaitok/blob/main/pkg/webhook/sign.go).
 
@@ -284,6 +284,8 @@ sequenceDiagram
 ```
 
 Only report `soft_fail` after confirming no effect occurred. The worker keeps the same approved bytes and delivery key, consumes the remaining attempt budget and issues a new execution ID on the next attempt. An ambiguous timeout cannot establish that retrying an external effect is safe. The executor must reconcile it. A `hard_fail` or legacy `failed` ends execution. Missing reports alone never trigger another delivery.
+
+Operators can set a [result deadline](webhook.md#missing-results) for each Connection. A missed deadline produces a durable audit event, an optional notification and an overdue count. The history timeline interleaves revisions, decisions, HTTP attempts and reported outcomes. A late authenticated result resolves the alert while the audit event remains subject to retention.
 
 The result endpoint enforces the locally selected authentication mode.
 

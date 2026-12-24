@@ -86,7 +86,10 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 		order = "a.expires_at,a.id"
 		where += " AND a.status IN ('pending','blocked') AND a.expires_at>?1"
 	case webui.DeliveriesPage:
-		status = "a.delivery_state"
+		status = `CASE WHEN a.delivery_state='delivered' AND EXISTS(
+ SELECT 1 FROM execution_rounds x JOIN result_deadlines t USING(execution_id)
+ WHERE x.action_id=a.id AND x.revision=a.current_revision AND x.outcome IS NULL AND t.alerted=1)
+ THEN 'overdue' ELSE a.delivery_state END`
 		where += " AND a.delivery_state IS NOT NULL"
 	}
 	args := []any{now, scope}

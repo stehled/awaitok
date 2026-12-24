@@ -31,6 +31,7 @@ func (s *Store) ConfigureNotifications(d *catalog.Deployment) error {
  DROP TRIGGER IF EXISTS notify_review;
  DROP TRIGGER IF EXISTS notify_delivery;
  DROP TRIGGER IF EXISTS notify_execution;
+ DROP TRIGGER IF EXISTS notify_overdue;
  DROP TRIGGER IF EXISTS notify_soft_failure;
  DROP TABLE IF EXISTS subscriptions;
  CREATE TABLE subscriptions(
@@ -89,6 +90,7 @@ func (s *Store) ConfigureNotifications(d *catalog.Deployment) error {
 		}
 	}
 	for _, transition := range []struct{ trigger, id, event string }{
+		{"notify_overdue AFTER INSERT ON audit WHEN NEW.event='execution_overdue'", "NEW.action_id", "'execution.overdue'"},
 		{"notify_soft_failure AFTER UPDATE OF outcome ON execution_rounds WHEN OLD.outcome IS NULL AND NEW.outcome='soft_fail'", "NEW.action_id", "'execution.soft_fail'"},
 		{"notify_execution AFTER INSERT ON execution_results", "NEW.action_id", "'execution.'||NEW.outcome"},
 		{"notify_created AFTER INSERT ON actions", "NEW.id", "'action.'||NEW.status"},

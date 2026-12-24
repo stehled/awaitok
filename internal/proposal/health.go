@@ -28,6 +28,10 @@ func (s *Store) Metrics(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var overdue int64
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM result_deadlines WHERE alerted=1").Scan(&overdue); err != nil {
+		return "", err
+	}
 	var files, stored, reserved, deletes, retries int64
 	err = s.db.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE sha!=''),coalesce(sum(size) FILTER(WHERE sha!=''),0),
  coalesce(sum(size) FILTER(WHERE sha=''),0),(SELECT count(*) FROM pending_file_deletes),
@@ -44,6 +48,7 @@ func (s *Store) Metrics(ctx context.Context) (string, error) {
 		name  string
 		value int64
 	}{
+		{"executions_overdue", overdue},
 		{"files_min_free_bytes", s.storage.minFree}, {"files_quota_bytes", s.storage.quota},
 		{"files_stored", files}, {"files_stored_bytes", stored}, {"files_reserved_bytes", reserved},
 		{"files_pending_deletes", deletes}, {"files_retrying_deletes", retries}, {"files_available_bytes", free},

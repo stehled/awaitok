@@ -242,6 +242,13 @@ CREATE TABLE IF NOT EXISTS execution_rounds(
  outcome TEXT CHECK(outcome IN ('soft_fail','failed','succeeded'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS active_execution ON execution_rounds(action_id,revision) WHERE outcome IS NULL;
+CREATE TABLE IF NOT EXISTS result_deadlines(
+ execution_id TEXT PRIMARY KEY REFERENCES execution_rounds(execution_id) ON DELETE CASCADE,
+ due INTEGER NOT NULL, alerted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS pending_deadlines ON result_deadlines(due) WHERE alerted=0;
+CREATE TRIGGER IF NOT EXISTS clear_result_deadline AFTER UPDATE OF outcome ON execution_rounds
+ WHEN NEW.outcome IS NOT NULL BEGIN DELETE FROM result_deadlines WHERE execution_id=NEW.execution_id; END;
 CREATE TABLE IF NOT EXISTS result_grants(
  token_hash TEXT PRIMARY KEY, execution_id TEXT NOT NULL REFERENCES execution_rounds(execution_id) ON DELETE CASCADE,
  expires INTEGER NOT NULL

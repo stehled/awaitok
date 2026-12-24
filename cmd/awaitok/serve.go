@@ -131,7 +131,10 @@ func serve(path string) error {
 	// Stop claims on signal, but allow a claimed request and its result to drain.
 	active, cancelActive := context.WithCancel(context.Background())
 	defer cancelActive()
-	workerDone := start("delivery", func() error { return store.Deliver(ctx, active, d, signers) })
+	keys := newSigningKeys(signers)
+	stopReload := keys.watch(path)
+	defer stopReload()
+	workerDone := start("delivery", func() error { return store.DeliverWithKeys(ctx, active, d, keys.get) })
 	start("management", func() error { return health.Serve(admin) })
 	start("mcp", func() error { return front.Serve(mcp) })
 	start("review", func() error { return back.Serve(ui) })

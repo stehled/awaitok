@@ -107,7 +107,7 @@ awaitok serve /install/config/deployment.json
 
 The server immediately starts
 delivery, retention and notification workers. Restart to apply configuration
-changes. Send SIGTERM or interrupt to stop. Allow time for worker cancellation,
+changes except for [outbound signer rotation](webhook.md#rotate-signing-keys). Send SIGTERM or interrupt to stop. Allow time for worker cancellation,
 a ten-second HTTP drain and database close before forcing termination.
 
 ## Diagnostics

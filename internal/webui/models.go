@@ -2,6 +2,8 @@ package webui
 
 import (
 	"awaitok/pkg/webhook"
+	"cmp"
+	"slices"
 	"time"
 )
 
@@ -61,6 +63,7 @@ type Operation struct {
 }
 
 type AuditEvent struct {
+	Attempt                                                 bool
 	Files                                                   []webhook.File
 	Event, Issuer, Subject, Hash, Contract, Config, Payload string
 	Revision, At                                            int64
@@ -68,6 +71,18 @@ type AuditEvent struct {
 
 func (e AuditEvent) Timestamp() string { return time.UnixMilli(e.At).UTC().Format(time.RFC3339Nano) }
 
+// Timeline combines retained events and attempts without exposing history
+// to operators with retry-only access.
+func (o Operation) Timeline() []AuditEvent {
+	events := slices.Clone(o.Events)
+	for _, a := range o.Attempts {
+		events = append(events, AuditEvent{Event: "Delivery · " + a.Outcome, At: a.At, Revision: o.Revision, Attempt: true})
+	}
+	slices.SortStableFunc(events, func(a, b AuditEvent) int { return cmp.Compare(a.At, b.At) })
+	return events
+}
+
 type Attempt struct {
+	At                 int64
 	Timestamp, Outcome string
 }

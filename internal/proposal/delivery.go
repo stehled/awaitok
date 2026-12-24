@@ -19,6 +19,11 @@ import (
 // Deliver runs once per process. Only approved revisions have an outbox row.
 // Release the SQLite connection before doing any network I/O.
 func (s *Store) Deliver(ctx, active context.Context, d *catalog.Deployment, signers map[string]webhook.Signer) error {
+	return s.DeliverWithKeys(ctx, active, d, func(profile string) webhook.Signer { return signers[profile] })
+}
+
+// DeliverWithKeys obtains one immutable signing snapshot per attempt.
+func (s *Store) DeliverWithKeys(ctx, active context.Context, d *catalog.Deployment, signer func(string) webhook.Signer) error {
 	actions := actionsByType(d)
 	transport := &http.Transport{DisableKeepAlives: true}
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -65,7 +70,7 @@ func (s *Store) Deliver(ctx, active context.Context, d *catalog.Deployment, sign
 					r.err = activity.Run(func() error {
 						a := actions[v.Type]
 						activity.Log(slog.LevelInfo, "delivery", "delivery_attempt", slog.String("action_id", v.ID), slog.Int64("revision", v.Revision), slog.Int("attempt", attempt))
-						code, retry := s.send(active, client, v, c, signers[c.SignatureProfile], seconds(uint64(a.TimeoutSeconds)))
+						code, retry := s.send(active, client, v, c, signer(c.SignatureProfile), seconds(uint64(a.TimeoutSeconds)))
 						r.ok = code == http.StatusOK || code == http.StatusCreated
 						state := "delivered"
 						var due int64

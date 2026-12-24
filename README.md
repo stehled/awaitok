@@ -93,6 +93,8 @@ review and MCP, check restart and retry behavior, and count durable notes.
 - [Configure contracts, rules and reviews](docs/configuration.md)
 - [Grant personal and shared Connections](docs/connections.md)
 - [Test rules, import contracts and verify audit exports](docs/operator-cli.md)
+- [Configure a deployment and run the playground](docs/operator-cli.md#generate-a-deployment-interactively)
+- [Verify deliveries in Python and TypeScript](docs/executor-sdks.md)
 - [Implement an executor](docs/writing-executors.md) with the [Go verifier](pkg/webhook)
   or [signed webhook protocol](docs/webhook.md)
 - [Configure optional notifications](docs/notifications.md)

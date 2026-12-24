@@ -79,7 +79,59 @@ func TestBearerResult(t *testing.T) {
 		}
 		return e
 	}
+	c.ResultTimeout = 10
+	d.Connections["personal"] = c
+	d.Notifications = map[string]catalog.Notification{"ops": {Events: []string{"execution.overdue"}, Types: []string{a.Type}}}
+	if err = s.ConfigureNotifications(d); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ConfigureRetention(d); err != nil {
+		t.Fatal(err)
+	}
 	first := deliver()
+	if err = s.ConfigureRetention(d); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if metrics, err := s.Metrics(ctx); err != nil || !strings.Contains(metrics, "awaitok_executions_overdue 0") {
+		t.Fatal(metrics, err)
+	}
+	if _, err = s.db.Exec("UPDATE result_deadlines SET due=due-11000"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err = s.cleanup(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var notices int
+	if err = s.db.QueryRow("SELECT count(*) FROM notifications WHERE event='execution.overdue'").Scan(&notices); err != nil || notices != 1 {
+		t.Fatal(notices, err)
+	}
+	if m, err := s.Metrics(ctx); err != nil || !strings.Contains(m, "awaitok_executions_overdue 1") {
+		t.Fatal(m, err)
+	}
+
+	review, err := Review(d, s, func(*http.Request) (catalog.Principal, error) { return owner, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPage := func(path, expected string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		review.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), expected) {
+			t.Fatalf("%s status %d missing %s", path, w.Code, expected)
+		}
+	}
+	checkPage("/delivery?status=overdue", st.ID)
+	checkPage("/delivery/"+st.ID, "Execution · overdue")
+	checkPage("/history/"+st.ID, "Delivery · HTTP 201")
+	if current, err := s.lookup(ctx, owner, st.ID); err != nil || current.DeliveryStatus != "delivered" || current.ExecutionStatus != "" {
+		t.Fatal(current, err)
+	}
 	send := func(e webhook.Envelope, outcome string, change func(*http.Request), expected int) {
 		t.Helper()
 		r, err := e.NewBearerResultRequest(ctx, c.ResultURL, outcome, time.Now())
@@ -119,6 +171,11 @@ func TestBearerResult(t *testing.T) {
 	send(second, "succeeded", nil, 201)
 	send(second, "succeeded", nil, 200)
 	send(second, "hard_fail", nil, 409)
+	checkPage("/history/"+st.ID, "Execution · succeeded")
+	checkPage("/delivery?status=overdue", "No deliveries to show")
+	if m, err := s.Metrics(ctx); err != nil || !strings.Contains(m, "awaitok_executions_overdue 0") {
+		t.Fatal(m, err)
+	}
 	st, err = s.lookup(ctx, owner, st.ID)
 	if err != nil || st.ExecutionStatus != "succeeded" {
 		t.Fatal(st, err)

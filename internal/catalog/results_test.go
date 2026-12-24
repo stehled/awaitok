@@ -52,6 +52,9 @@ func TestResultAuthConfig(t *testing.T) {
 	c["result_token_ttl_seconds"] = 86401
 	check(false)
 	c["result_token_ttl_seconds"] = 900
+	c["result_timeout_seconds"] = 900
+	check(false)
+	c["result_timeout_seconds"] = 300
 	check(true)
 	c["destination"] = "http://notes.example.org/unsafe"
 	check(false)

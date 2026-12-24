@@ -33,6 +33,14 @@ preserve Host and authentication headers, disable token logging and keep
 these endpoints separate from interactive login. Test a valid callback and
 a rejected request without credentials before enabling the Connection.
 
+## Monitor outstanding executions
+
+For Connections that report results, configure a [result timeout](webhook.md#missing-results).
+Alert on `awaitok_executions_overdue > 0` and filter Delivery by `overdue`.
+History shows revisions, decisions, delivery attempts and reported outcomes
+in chronological order. Confirm the executor state before deciding how to
+recover. The alert itself never authorizes another execution.
+
 ## Management
 
 Optional top-level settings in deployment.json default to
