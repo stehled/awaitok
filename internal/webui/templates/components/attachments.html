@@ -1,0 +1,16 @@
+{{define "component.attachments"}}
+{{if .Files}}
+  <h3>Attachments</h3>
+  {{range .Files}}
+    {{$url := printf "/actions/%s/revisions/%d/files/%s" $.ActionID $.Revision .ID}}
+    <p>
+      {{if and $.CanRead (not $.Expired) (previewType .ContentType)}}
+        <a href="{{$url}}?preview=1" target="_blank" rel="noopener noreferrer" title="Preview in a new tab"><bdi>{{.Filename}}</bdi> ↗</a>
+      {{else}}<bdi>{{.Filename}}</bdi>{{end}}
+      · {{.ContentType}} · {{.Size}} bytes
+      {{if $.Expired}} · File no longer available{{else if $.CanRead}} · <a download href="{{$url}}" aria-label="Download {{.Filename}}">Download</a>{{end}}<br>
+      <code>{{.ID}}</code><br>SHA-256 <code data-copy>{{.SHA256}}</code>
+    </p>
+  {{end}}
+{{end}}
+{{end}}

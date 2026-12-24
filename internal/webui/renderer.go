@@ -25,7 +25,7 @@ func New() (*Renderer, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, err := template.New("ui").Option("missingkey=error").Funcs(template.FuncMap{"asset": a.url, "integrity": func() string { return a.integrity }}).ParseFS(resources,
+	t, err := template.New("ui").Option("missingkey=error").Funcs(template.FuncMap{"previewType": PreviewType, "asset": a.url, "integrity": func() string { return a.integrity }}).ParseFS(resources,
 		"templates/layouts/*.html", "templates/components/*.html", "templates/pages/*.html")
 	if err != nil {
 		return nil, err
