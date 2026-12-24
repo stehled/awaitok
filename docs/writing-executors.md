@@ -4,6 +4,8 @@ For a runnable example, [start the local receiver](publishing-webhooks.md#run-a-
 
 Start with the [v1 protocol](webhook.md) and [local note receiver](../examples/local/executor/executor.go). Keep each trusted deployment's keys and account bindings together. Pin the profile and URI in receiver configuration. Add replacement public keys before switching signers and retain old keys until outstanding signatures expire.
 
+See also the [Python and TypeScript SDKs](executor-sdks.md) for signature-only delivery.
+
 ## Verify and authorize
 
 The public Go package consumes the bounded body. This example uses a previously loaded raw ML-DSA public key and a trusted external URL.

@@ -1,5 +1,40 @@
 # Operator CLI
 
+## Generate a deployment interactively
+
+Run `awaitok configure ./new-instance` with a new directory name. Enter
+the Access issuer and subject, separate MCP and UI hosts and audiences,
+the private key path as seen by AwaitOK, an account label and the executor
+URL. Enter one local contract path per prompt. A blank line finishes.
+For a first test use `examples/config/note.create.json`.
+
+The wizard creates a Cloudflare deployment with one Connection, one
+operator, mandatory review, signature-only delivery and no editable fields.
+It copies the exact contract bytes to `actions.d/`, pins SHA-256 and runs
+the deployment validator before publishing the directory. It never writes
+private keys or overwrites an installation. Configure identity keys and
+review grants before starting. Use [setup](../QUICKSTART.md) to provision
+an installation with keys, or the [file deployment](../examples/config/files.json)
+for contracts requiring upload permissions.
+
+## Run the executor playground
+
+```sh
+awaitok playground success
+awaitok playground timeout
+awaitok playground soft_fail
+awaitok playground hard_fail
+awaitok playground files
+```
+
+These isolated simulations sign and verify a synthetic delivery with a
+public fixture key. They construct bearer callbacks locally. Only `files`
+opens a temporary loopback HTTP server to verify a download. The timeout
+case drops a simulated reply after committing the effect and deduplicates
+the second delivery. A soft failure creates a second execution under the
+same delivery key. A hard failure ends with zero effects. For a live test
+against your own local receiver use [test-executor](writing-executors.md#check-compatibility-offline).
+
 ## Test a rule set
 
 Run from the checkout root with the binary on PATH.
