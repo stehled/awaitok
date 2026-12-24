@@ -192,7 +192,7 @@
           "connections":{"$ref":"#/$defs/names"},
           "events":{"type":"array","minItems":1,"uniqueItems":true,
             "items":{"enum":["action.pending","action.blocked","delivery.exhausted","delivery.suspended",
-              "action.approved","action.rejected","action.expired","delivery.delivered","delivery.unknown","execution.succeeded","execution.failed"]}},
+              "action.approved","action.rejected","action.expired","delivery.delivered","delivery.unknown","execution.succeeded","execution.failed", "execution.soft_fail"]}},
           "max_attempts":{"type":"integer","minimum":1},
           "initial_backoff_seconds":{"type":"integer","minimum":1},
           "max_backoff_seconds":{"type":"integer","minimum":1},

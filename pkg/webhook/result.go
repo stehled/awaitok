@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// NewResultRequest signs a terminal business outcome independently of the
+// NewResultRequest signs the outcome of one execution independently of the
 // transport acknowledgement. Use the executor key and a locally pinned URL.
 func (s Signer) NewResultRequest(ctx context.Context, target string, original Envelope, outcome string, now time.Time) (*http.Request, error) {
-	if outcome != "succeeded" && outcome != "failed" || original.ActionID == "" || original.Revision < 1 || original.ConnectionID == "" || original.ConfigSHA256 == "" {
+	if !executionID.MatchString(original.ExecutionID) || outcome != "succeeded" && outcome != "failed" && outcome != "soft_fail" && outcome != "hard_fail" || original.ActionID == "" || original.Revision < 1 || original.ConnectionID == "" || original.ConfigSHA256 == "" {
 		return nil, invalid
 	}
 	payload, _ := json.Marshal(outcome)
@@ -20,5 +20,5 @@ func (s Signer) NewResultRequest(ctx context.Context, target string, original En
 	if err != nil {
 		return nil, err
 	}
-	return s.NewRequest(ctx, target, fmt.Sprintf("%s.%d", original.ActionID, original.Revision), raw, now)
+	return s.NewExecutionRequest(ctx, target, fmt.Sprintf("%s.%d", original.ActionID, original.Revision), raw, now, FileAccess{}, original.ExecutionID)
 }

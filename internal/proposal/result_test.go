@@ -39,11 +39,16 @@ func TestDestinationGate(t *testing.T) {
 	}
 }
 func TestExecutionResult(t *testing.T) {
-	for _, outcome := range []string{"succeeded", "failed"} {
+	for _, outcome := range []string{"succeeded", "failed", "soft_then_success", "soft_exhausted"} {
 		t.Run(outcome, func(t *testing.T) { checkExecutionResult(t, outcome) })
 	}
 }
 func checkExecutionResult(t *testing.T, outcome string) {
+	soft := outcome == "soft_then_success" || outcome == "soft_exhausted"
+	exhaust := outcome == "soft_exhausted"
+	if soft {
+		outcome = "succeeded"
+	}
 	opposite := "succeeded"
 	if outcome == "succeeded" {
 		opposite = "failed"
@@ -67,6 +72,9 @@ func checkExecutionResult(t *testing.T, outcome string) {
 		t.Fatal(err)
 	}
 	s, _ := reviewFixture(t)
+	if err = s.ConfigureRetention(d); err != nil {
+		t.Fatal(err)
+	}
 	ctx := t.Context()
 	pub, sk, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -97,7 +105,7 @@ func checkExecutionResult(t *testing.T, outcome string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := loadDetail(ctx, s.db, st.ID)
+	v, _, err := s.claim(ctx, d, actionsByType(d), "[]", "{}")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,10 +124,66 @@ func checkExecutionResult(t *testing.T, outcome string) {
 		}
 	}
 	send("old", outcome, 409)
-	if _, err = s.db.Exec("UPDATE outbox SET delivery_status='delivered'"); err != nil {
+	if err = s.finishAttempt(ctx, v, 1, "delivered", 0, 200); err != nil {
 		t.Fatal(err)
 	}
-	send("old", outcome, 201)
+	if soft {
+		first := v
+		if first.Envelope.ExecutionID == "" {
+			t.Fatal("missing execution id")
+		}
+		send("old", "soft_fail", 201)
+		send("old", "soft_fail", 200)
+		send("old", "succeeded", 409)
+		st, err = s.lookup(ctx, owner, st.ID)
+		if err != nil || st.DeliveryStatus != "retrying" || st.ExecutionStatus != "" {
+			t.Fatal(st, err)
+		}
+		var attempts int
+		var due int64
+		if err = s.db.QueryRow("SELECT attempts,next_attempt_at FROM outbox").Scan(&attempts, &due); err != nil || attempts != 1 || due <= 0 {
+			t.Fatal(attempts, due, err)
+		}
+		if _, err = s.db.Exec("UPDATE outbox SET next_attempt_at=0"); err != nil {
+			t.Fatal(err)
+		}
+		var attempt int
+		v, attempt, err = s.claim(ctx, d, actionsByType(d), "[]", "{}")
+		if err != nil || attempt != 2 || v.Envelope.ExecutionID == first.Envelope.ExecutionID || v.Hash != first.Hash {
+			t.Fatal("incorrect soft retry", attempt, err)
+		}
+		second := v
+		if err = s.finishAttempt(ctx, v, attempt, "retrying", 0, 503); err != nil {
+			t.Fatal(err)
+		}
+		v, attempt, err = s.claim(ctx, d, actionsByType(d), "[]", "{}")
+		if err != nil || attempt != 3 || v.Envelope.ExecutionID != second.Envelope.ExecutionID {
+			t.Fatal("transport retry changed execution", attempt, err)
+		}
+		if err = s.finishAttempt(ctx, v, attempt, "delivered", 0, 201); err != nil {
+			t.Fatal(err)
+		}
+		current := v
+		v = first
+		send("new", "soft_fail", 200)
+		send("new", "failed", 409)
+		v = current
+		if exhaust {
+			send("new", "soft_fail", 201)
+			send("new", "soft_fail", 200)
+			st, err = s.lookup(ctx, owner, st.ID)
+			if err != nil || st.DeliveryStatus != "exhausted" || st.ExecutionStatus != "" {
+				t.Fatal(st, err)
+			}
+			return
+		}
+	}
+	if outcome == "failed" {
+		send("old", "hard_fail", 201)
+		send("old", "soft_fail", 409)
+	} else {
+		send("old", outcome, 201)
+	}
 	send("new", outcome, 200)
 	send("new", opposite, 409)
 	clock = now.Add(11 * time.Second)

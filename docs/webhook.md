@@ -100,7 +100,7 @@ downloads or result reports changes the Connection binding.
 ## Signed execution results
 
 A 200 or 201 acknowledges durable receipt. An executor may later report
-one terminal outcome. Configure a separate top-level listener, for example
+one outcome per execution. Configure a separate top-level listener, for example
 `"result_listen": "127.0.0.1:8084"`. Forward only the result path from a
 dedicated HTTPS origin and preserve its Host header. Use a private container
 network and a reachable bind address if the proxy is in another container.
@@ -135,7 +135,8 @@ sequenceDiagram
 ```
 
 After verifying the original request, retain its action ID, revision,
-Connection ID and configuration digest. Pin the callback URL locally.
+Connection ID, configuration digest and `Envelope.ExecutionID`. Pin the
+callback URL locally.
 Generate a fresh signed request for each retry and disable redirects.
 
 ```go
@@ -144,10 +145,10 @@ req, err := executorSigner.NewResultRequest(ctx, resultURL, original, "succeeded
 
 The request uses the webhook signature format and the original delivery
 key. The JSON envelope has type `awaitok.result.v1`, destination equal to
-the callback URL, the four retained fields and a string payload of
-`succeeded` or `failed`. The body limit is 8192 bytes. No file token is sent.
+the callback URL, the original action ID, revision, Connection ID and
+configuration digest, and a string outcome as payload. The body limit is 8192 bytes. No file token is sent.
 
-The first outcome returns 201. An identical outcome returns 200. A
+The first outcome for an execution ID returns 201. An identical outcome returns 200. A
 conflicting outcome or a callback before delivery is recorded returns 409.
 Retry an early report with bounded backoff, then reconcile persistent
 conflicts. Invalid signatures return 401. Stale bindings, purged actions
@@ -157,5 +158,54 @@ A changed result URL or executor key requires reviewing the new binding.
 Configure [workflow notifications](notifications.md#resume-an-agent-workflow) to alert a runner when the outcome arrives.
 The delivery detail and the owner's `get_action` expose the outcome.
 `delivery_status` stays `delivered` even when `execution_status` is `failed`.
-If the latter is absent, no terminal report has been recorded. AwaitOK
-does not repeat a business operation in response to a failure report.
+If the latter is absent, no terminal report has been recorded.
+
+### Execution identity and retries
+
+| Report | Behavior |
+| --- | --- |
+| `succeeded` | Record terminal success. |
+| `hard_fail` or legacy `failed` | Record terminal `failed` and stop. |
+| `soft_fail` | Confirm that no effect occurred and request another attempt. |
+
+For Connections with `result_url`, AwaitOK sends a random 256-bit
+`AwaitOK-Execution-ID` (`ake_` followed by unpadded Base64url). Both POST
+directions include `"awaitok-execution-id"` as the last covered component
+of the HTTP signature, after any file headers. Update executor verification
+before enabling callbacks. Store the ID separately when serializing an
+envelope. It is a public correlation value carried only in the header.
+The executor must sign each callback with its own key. Ordinary HTTP
+acknowledgments require no executor signing key.
+
+Keep one durable record per delivery key. The approved bytes, digest and
+delivery key stay fixed. A transport retry keeps the execution ID, including
+after a restart. Deduplicate that attempt and replay its stored result.
+A new ID permits another execution only if the previous attempt durably
+ended in `soft_fail`. Remember previous IDs to reject delayed duplicates.
+Never repeat an already committed effect. An upstream timeout or missing
+acknowledgment is insufficient evidence to report `soft_fail`. Reconcile
+uncertain operations first.
+
+AwaitOK atomically records the soft failure and schedules redelivery with
+the action's exponential backoff and remaining `max_attempts`. The first
+soft failure starts the unresolved retention clock if necessary. A new
+round gets a new ID. Exhaustion stops automatic retries. If the required
+attachment records are gone, delivery becomes `unknown`. A missing callback
+alone never schedules redelivery.
+
+```mermaid
+sequenceDiagram
+    participant A as AwaitOK
+    participant E as Executor
+    A->>E: POST key K, execution A
+    E-->>A: 201
+    E->>A: Signed soft_fail for A
+    A-->>E: 201
+    Note over A: Wait for backoff
+    A->>E: POST key K, execution B
+    Note over A,E: HTTP response lost
+    A->>E: Retry key K, execution B
+    E-->>A: 200 from durable receipt
+    E->>A: Signed succeeded for B
+    A-->>E: 201
+```

@@ -246,6 +246,9 @@ func (s *Store) expireMetadata(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM file_grants WHERE action_id=?", id); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM execution_rounds WHERE action_id=?", id); err != nil {
+			return err
+		}
 		if legacy {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM unbound_outbox WHERE action_id=?", id); err != nil {
 				return err

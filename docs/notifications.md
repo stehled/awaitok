@@ -73,7 +73,7 @@ connection. The agent cannot choose or override the callback destination.
       "events": [
         "action.approved", "action.rejected", "action.expired",
         "delivery.delivered", "delivery.exhausted", "delivery.suspended",
-        "delivery.unknown", "execution.succeeded", "execution.failed"
+        "delivery.unknown", "execution.soft_fail", "execution.succeeded", "execution.failed"
       ]
     }
   }
@@ -93,6 +93,7 @@ for that route until the original scope is restored.
 | `action.rejected`, `action.expired` | Stop waiting for approval. |
 | `delivery.delivered` | The executor acknowledged receipt. |
 | `delivery.exhausted`, `delivery.suspended`, `delivery.unknown` | Investigate the outcome before repeating any operation. |
+| `execution.soft_fail` | The executor reported no effect. Check the current delivery state for remaining retries. |
 | `execution.succeeded`, `execution.failed` | The executor submitted a [signed terminal result](webhook.md#signed-execution-results). |
 
 ```mermaid

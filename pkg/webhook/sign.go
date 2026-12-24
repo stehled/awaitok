@@ -30,10 +30,16 @@ func digest(body []byte) string {
 
 const fileComponents = `("@method" "@target-uri" "content-type" "content-digest" "idempotency-key" "awaitok-files-token" "awaitok-files-expires")`
 
-func signatureBase(target, hash, key, params string, access FileAccess) []byte {
+const executionHeader = "AwaitOK-Execution-ID"
+const executionComponent = ` "awaitok-execution-id")`
+
+func signatureBase(target, hash, key, params string, access FileAccess, execution string) []byte {
 	extra := ""
 	if access.Token != "" {
 		extra = fmt.Sprintf("\n\"awaitok-files-token\": %s\n\"awaitok-files-expires\": %d", access.Token, access.Expires)
+	}
+	if execution != "" {
+		extra += "\n\"awaitok-execution-id\": " + execution
 	}
 	return fmt.Appendf(nil, `"@method": POST
 "@target-uri": %s
@@ -90,6 +96,12 @@ func (s Signer) NewRequest(ctx context.Context, target, key string, body []byte,
 }
 
 func (s Signer) NewFileRequest(ctx context.Context, target, key string, body []byte, now time.Time, access FileAccess) (*http.Request, error) {
+	return s.NewExecutionRequest(ctx, target, key, body, now, access, "")
+}
+
+// NewExecutionRequest binds the logical execution ID independently of the
+// approved bytes. Transport retries reuse the ID and the delivery key.
+func (s Signer) NewExecutionRequest(ctx context.Context, target, key string, body []byte, now time.Time, access FileAccess, execution string) (*http.Request, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
@@ -106,11 +118,18 @@ func (s Signer) NewFileRequest(ctx context.Context, target, key string, body []b
 		req.Header.Set(tokenHeader, access.Token)
 		req.Header.Set(expiryHeader, fmt.Sprint(access.Expires))
 	}
+	if execution != "" {
+		if !executionID.MatchString(execution) {
+			return nil, invalid
+		}
+		covered = strings.TrimSuffix(covered, ")") + executionComponent
+		req.Header.Set(executionHeader, execution)
+	}
 	hash := digest(body)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Content-Digest", hash)
 	req.Header.Set("Idempotency-Key", key)
-	err = s.sign(req, covered, now, "", func(params string) []byte { return signatureBase(target, hash, key, params, access) })
+	err = s.sign(req, covered, now, "", func(params string) []byte { return signatureBase(target, hash, key, params, access, execution) })
 	if err != nil {
 		return nil, err
 	}

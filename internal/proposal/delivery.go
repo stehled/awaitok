@@ -233,6 +233,17 @@ func (s *Store) claim(ctx context.Context, d *catalog.Deployment, actions map[st
 		activity.Log(slog.LevelWarn, "delivery", "delivery_deferred", slog.String("action_id", v.ID), slog.Int64("revision", v.Revision), slog.String("status", state))
 		return v, 0, nil
 	}
+	if d.Connections[v.Envelope.ConnectionID].ResultURL != "" {
+		// The same round survives transport retries, restarts and manual resumes.
+		err = tx.QueryRowContext(ctx, "SELECT execution_id FROM execution_rounds WHERE action_id=? AND revision=? AND outcome IS NULL", v.ID, v.Revision).Scan(&v.Envelope.ExecutionID)
+		if err == sql.ErrNoRows {
+			v.Envelope.ExecutionID = newToken("ake_")
+			_, err = tx.ExecContext(ctx, "INSERT INTO execution_rounds(action_id,revision,execution_id) VALUES(?,?,?)", v.ID, v.Revision, v.Envelope.ExecutionID)
+		}
+		if err != nil {
+			return v, 0, err
+		}
+	}
 	until := deadline(time.Now().UnixNano(), seconds(uint64(a.TimeoutSeconds)))
 	if _, err := tx.ExecContext(ctx, "UPDATE outbox SET attempts=attempts+1,next_attempt_at=0,lease_until=? WHERE action_id=? AND revision=?", until, v.ID, v.Revision); err != nil {
 		return v, 0, err
@@ -257,7 +268,7 @@ func (s *Store) send(ctx context.Context, client *http.Client, v detail, c catal
 			return 0, ""
 		}
 	}
-	req, err := signer.NewFileRequest(ctx, c.Destination, fmt.Sprintf("%s.%d", v.ID, v.Revision), v.Bytes, time.Now(), access)
+	req, err := signer.NewExecutionRequest(ctx, c.Destination, fmt.Sprintf("%s.%d", v.ID, v.Revision), v.Bytes, time.Now(), access, v.Envelope.ExecutionID)
 	if err != nil || c.Auth.Apply(req.Header) != nil {
 		return 0, ""
 	}

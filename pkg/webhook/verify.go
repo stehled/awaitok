@@ -35,6 +35,7 @@ type Verifier struct {
 }
 
 type Envelope struct {
+	ExecutionID       string          `json:"-"`
 	Files             []File          `json:"files,omitempty"`
 	Access            FileAccess      `json:"-"`
 	ActionID          string          `json:"action_id"`
@@ -53,6 +54,9 @@ type Envelope struct {
 	ContentDigest     string          `json:"-"`
 }
 
+var executionID = regexp.MustCompile("^ake_[A-Za-z0-9_-]{43}$")
+var executionInput = regexp.MustCompile("^" + regexp.QuoteMeta(strings.TrimSuffix(components, ")")+executionComponent) + suffix)
+var fileExecutionInput = regexp.MustCompile("^" + regexp.QuoteMeta(strings.TrimSuffix(fileComponents, ")")+executionComponent) + suffix)
 var invalid = errors.New("invalid AwaitOK webhook")
 var input = regexp.MustCompile("^" + regexp.QuoteMeta(components) + suffix)
 var fileInput = regexp.MustCompile("^" + regexp.QuoteMeta(fileComponents) + suffix)
@@ -90,7 +94,11 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 			return Envelope{}, "", invalid
 		}
 	}
-	if !v.verifySignatures(r, key, hash, access) {
+	execution := field(r, executionHeader)
+	if len(r.Header.Values(executionHeader)) > 0 && !executionID.MatchString(execution) {
+		return Envelope{}, "", invalid
+	}
+	if !v.verifySignatures(r, key, hash, access, execution) {
 		return Envelope{}, "", invalid
 	}
 
@@ -119,6 +127,7 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 		seen[f.ID] = true
 	}
 	e.Access = access
+	e.ExecutionID = execution
 	if wire.External != nil && (json.Unmarshal(wire.External, &e.ExternalAccountID) != nil || strings.TrimSpace(e.ExternalAccountID) == "") {
 		return Envelope{}, "", invalid
 	}
@@ -133,7 +142,7 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 	return e, key, nil
 }
 
-func (v Verifier) verifySignatures(r *http.Request, key, hash string, access FileAccess) bool {
+func (v Verifier) verifySignatures(r *http.Request, key, hash string, access FileAccess, execution string) bool {
 	ts := v.unixTime()
 	pattern := input
 	if access.Token != "" {
@@ -142,7 +151,13 @@ func (v Verifier) verifySignatures(r *http.Request, key, hash string, access Fil
 		}
 		pattern = fileInput
 	}
-	return v.verifyFields(r, pattern, ts, func(params string) []byte { return signatureBase(v.TargetURI, hash, key, params, access) })
+	if execution != "" {
+		pattern = executionInput
+		if access.Token != "" {
+			pattern = fileExecutionInput
+		}
+	}
+	return v.verifyFields(r, pattern, ts, func(params string) []byte { return signatureBase(v.TargetURI, hash, key, params, access, execution) })
 }
 
 func (v Verifier) unixTime() int64 {

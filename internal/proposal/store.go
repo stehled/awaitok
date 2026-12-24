@@ -236,6 +236,12 @@ CREATE TABLE IF NOT EXISTS revisions (
  action_id TEXT REFERENCES actions(id), revision INTEGER NOT NULL,
  envelope BLOB NOT NULL, hash TEXT NOT NULL, PRIMARY KEY(action_id, revision)
 );
+CREATE TABLE IF NOT EXISTS execution_rounds(
+ action_id TEXT NOT NULL REFERENCES actions(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL, execution_id TEXT PRIMARY KEY,
+ outcome TEXT CHECK(outcome IN ('soft_fail','failed','succeeded'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS active_execution ON execution_rounds(action_id,revision) WHERE outcome IS NULL;
 CREATE TABLE IF NOT EXISTS execution_results(
  action_id TEXT PRIMARY KEY REFERENCES actions(id) ON DELETE CASCADE,
  revision INTEGER NOT NULL, outcome TEXT NOT NULL CHECK(outcome IN ('succeeded','failed'))
