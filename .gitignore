@@ -66,3 +66,5 @@ Thumbs.db
 
 # Local Playwright dependencies
 /scripts/browser/node_modules/
+/scripts/tooling/node_modules/
+__pycache__/
