@@ -36,6 +36,12 @@ func main() {
 func run(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
+		case "audit":
+			return auditCommand(args[1:])
+		case "contracts":
+			return contracts(args[1:], os.Stdout, contractClient())
+		case "test-rules":
+			return testRules(args[1:], os.Stdout)
 		case "files":
 			if len(args) == 2 && args[1] == "reconcile" {
 				return reconcileFiles(os.Getenv("AWAITOK_DATA_DIR"), os.Stdout)
@@ -130,12 +136,14 @@ func run(args []string) error {
 	return errUsage
 }
 
-var errUsage = errors.New("usage: awaitok setup [--non-interactive] [--dir PATH] | doctor [--json] [deployment.json] | healthcheck [deployment.json] | demo | test-executor --url URL --contract FILE --payload FILE [--profile PROFILE] | files reconcile | backup --output FILE | evaluate --type TYPE --payload FILE [--role ROLE | --issuer URL --subject ID] | keygen [--alg ALGORITHM] PRIVATE PUBLIC | export-public [--alg ALGORITHM] PRIVATE | schema deployment|contract|notification | version | init [dir] | validate [deployment.json] | serve [deployment.json]")
+var errUsage = errors.New("usage: awaitok setup [--non-interactive] [--dir PATH] | doctor [--json] [deployment.json] | healthcheck [deployment.json] | demo | test-executor --url URL --contract FILE --payload FILE [--profile PROFILE] | files reconcile | backup --output FILE | audit export|verify | contracts discover|sign|install|verify|outdated | test-rules [--config FILE] DIR | evaluate --type TYPE --payload FILE [--role ROLE | --issuer URL --subject ID] | keygen [--alg ALGORITHM] PRIVATE PUBLIC | export-public [--alg ALGORITHM] PRIVATE | schema deployment|contract|notification|manifest|rule-test | version | init [dir] | validate [deployment.json] | serve [deployment.json]")
 
 // Only emit known categories. Nested configuration and transport errors may
 // contain arbitrary input, file names or credentials.
 func diagnostic(err error) string {
 	switch {
+	case errors.Is(err, errAudit), errors.Is(err, errImport), errors.Is(err, errRuleSuite):
+		return err.Error()
 	case errors.Is(err, errFileFindings):
 		return errFileFindings.Error()
 	case errors.Is(err, os.ErrNotExist):

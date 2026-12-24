@@ -1,0 +1,6 @@
+{
+  "manifest_version": 1,
+  "contracts": [
+    {"type":"note.create","version":1,"href":"/.well-known/awaitok/v1/note.create.json"}
+  ]
+}

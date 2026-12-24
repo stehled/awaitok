@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "type": "note.create",
+  "description": "Create a local note.",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "minLength": 1
+      },
+      "content": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "title",
+      "content"
+    ],
+    "additionalProperties": false
+  }
+}

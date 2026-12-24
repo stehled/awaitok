@@ -1,5 +1,7 @@
 # Rule evaluation
 
+Run [declarative policy tests](operator-cli.md#test-a-rule-set) before changing rules.
+
 Each action has its own rules array. The server checks permission on the
 action and Connection and validates the payload before evaluating rules.
 A condition contains path, op and value. The left operand is the payload
