@@ -5,7 +5,8 @@
   <span class="due">{{template "icon" "clock"}}<time data-countdown="Due" datetime="{{.Deadline}}">Due {{.Due}}</time></span>
 </div>
 <details class="byline">
-  <summary>Proposed by <bdi>{{.Proposer}}</bdi> · #{{printf "%.8s" .ID}}</summary>
+  <summary>Proposed by <bdi>{{or .Alias .Proposer}}</bdi> · #{{printf "%.8s" .ID}}</summary>
+  {{if .Alias}}<div>Subject · <bdi>{{.Proposer}}</bdi></div>{{end}}
   <div>Issuer · <bdi>{{.Issuer}}</bdi></div>
   <div class="identifier">Action ID · <code data-copy>{{.ID}}</code></div>
 </details>

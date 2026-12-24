@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"awaitok/pkg/webhook"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -148,6 +149,45 @@ func TestReviewDistinguishesJSONTypes(t *testing.T) {
 	for _, want := range []string{"Payment accepted", "<code>paid</code>", "boolean", "string", "array", "null", "number", "9007199254740993", "Empty string"} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("missing %q", want)
+		}
+	}
+}
+
+func TestAttachmentLinks(t *testing.T) {
+	r, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []webhook.File{
+		{ID: "doc", Filename: "invoice.pdf", ContentType: "application/pdf"},
+		{ID: "pic", Filename: "image.png", ContentType: "image/png"},
+		{ID: "other", Filename: "fake.png", ContentType: "image/svg+xml"},
+	}
+	item := Item{ID: "a", Revision: 2}
+	for _, tc := range []struct {
+		page   string
+		model  any
+		prefix string
+	}{
+		{ActionPage, Action{Item: item, Raw: "{}", Files: files, CanReadFiles: true}, "/actions/a/revisions/2/files/"},
+		{HistoryDetailPage, Operation{Item: item, CanReadFiles: true, Events: []AuditEvent{{Revision: 1, Files: files}}}, "/actions/a/revisions/1/files/"},
+		{ActionPage, Action{Item: item, Raw: "{}", Files: files}, ""},
+		{ActionPage, Action{Item: item, Raw: "{}", Files: files, CanReadFiles: true, FilesExpired: true}, ""},
+	} {
+		w := httptest.NewRecorder()
+		r.Render(w, tc.page, tc.model)
+		body := w.Body.String()
+		if w.Code != 200 {
+			t.Fatal(body)
+		}
+		if tc.prefix == "" {
+			if strings.Contains(body, "/files/") {
+				t.Fatal("unexpected file access")
+			}
+			continue
+		}
+		if !strings.Contains(body, tc.prefix+"doc?preview=1") || !strings.Contains(body, tc.prefix+"pic?preview=1") || strings.Contains(body, "other?preview") || strings.Count(body, "<a download") != 3 {
+			t.Fatal(body)
 		}
 	}
 }

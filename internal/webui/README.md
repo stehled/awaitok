@@ -40,7 +40,7 @@ after building the image with `docker compose build awaitok`.
 The manifest supports launching the online UI from a home screen. There is
 no service worker or offline approval queue. Alt+Shift+1, 2 and 3 open
 Inbox, History and Delivery outside editors and confirmations. The visible
-inbox checks for updates every 30 seconds when idle at the top of the list.
+inbox checks for updates every 10 seconds when idle at the top of the list.
 The gateway should allow authenticated HEAD requests to the inbox.
 
 Keep schema strings, request values, identities and validation messages in

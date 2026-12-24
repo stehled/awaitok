@@ -52,7 +52,7 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 				return
 			}
 			if r.PathValue("id") == "" {
-				s.renderList(w, r, pages, route.list, grants, false)
+				s.renderList(w, r, pages, route.list, grants, d)
 				return
 			}
 			ctx := r.Context()

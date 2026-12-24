@@ -2,6 +2,7 @@ package proposal
 
 import (
 	"awaitok/internal/catalog"
+	"awaitok/internal/webui"
 	"awaitok/pkg/webhook"
 	"bufio"
 	"encoding/json"
@@ -190,10 +191,26 @@ func (s *Store) download(w http.ResponseWriter, r *http.Request, d *catalog.Depl
 			return
 		}
 		defer func() { _ = content.Close() }()
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Filename}))
+		kind, disposition := "application/octet-stream", "attachment"
+		csp := "default-src 'none'; sandbox"
+		if verify != nil && r.URL.Query().Get("preview") == "1" {
+			kind = webui.PreviewType(f.ContentType)
+			if kind == "" {
+				http.NotFound(w, r)
+				return
+			}
+			disposition = "inline"
+			if kind == "application/pdf" {
+				// Chromium blocks its built-in PDF viewer in sandboxed documents.
+				csp = "default-src 'none'; object-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+			}
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+		}
+		w.Header().Set("Content-Type", kind)
+		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": f.Filename}))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("Content-Security-Policy", csp)
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("ETag", strconv.Quote(f.SHA256))
 		http.ServeContent(&downloadMeter{ResponseWriter: w, stats: &s.storage}, r, "", time.Time{}, content)

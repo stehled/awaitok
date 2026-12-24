@@ -2,12 +2,15 @@ package proposal
 
 import (
 	"awaitok/internal/catalog"
+	"awaitok/internal/webui"
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 func reviewFixture(t testing.TB) (*Store, http.Handler) {
@@ -148,5 +151,23 @@ func TestReviewScopedPagination(t *testing.T) {
 	after, err := inboxVersion(t.Context(), tx, 1, scope)
 	if err != nil || before == after {
 		t.Fatal("deadline did not invalidate inbox", err)
+	}
+}
+
+func TestInboxMessagePreview(t *testing.T) {
+	a := catalog.Action{SHA256: "pin", Validator: &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
+		"to": {Title: "Recipient"}, "body": {Title: "Message"},
+	}}}
+	raw := []byte(`{"contract_sha256":"pin","payload":{"subject":"undeclared","to":"+420123","body":"Ahoj\n` + strings.Repeat("č", 100) + `"}}`)
+	var e webui.Entry
+	inboxPreview(&e, a, raw)
+	if len(e.Preview) != 2 || e.Preview[0].Label != "Recipient" || e.Preview[0].Value != "+420123" || e.Preview[1].Value != "Ahoj "+strings.Repeat("č", 91)+"…" {
+		t.Fatal(e.Preview)
+	}
+	a.SHA256 = "changed"
+	var stale webui.Entry
+	inboxPreview(&stale, a, raw)
+	if len(stale.Preview) != 0 {
+		t.Fatal("preview used stale schema")
 	}
 }

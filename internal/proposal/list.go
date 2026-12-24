@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 // Bind the allowed pairs together. Independent IN lists would authorize
@@ -38,7 +39,7 @@ func inboxVersion(ctx context.Context, tx *sql.Tx, now int64, scope string) (str
 	return digest([]byte(version)), err
 }
 
-func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.Renderer, name string, grants map[actionConnection]catalog.Action, demo bool) {
+func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.Renderer, name string, grants map[actionConnection]catalog.Action, d *catalog.Deployment) {
 	ctx := r.Context()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -61,7 +62,7 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 		}
 	}
 	// Compute counts and read the selected page from the same SQLite snapshot.
-	page, err := readList(ctx, tx, r, name, scope, now)
+	page, err := readList(ctx, tx, r, name, scope, now, grants, d)
 	if err != nil {
 		http.Error(w, "list unavailable", http.StatusInternalServerError)
 		return
@@ -70,12 +71,12 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return
 	}
-	page.Demo = demo
+	page.Demo = d.Access.Demo
 	page.Fingerprint = version
 	pages.Render(w, name, page)
 }
 
-func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope string, now int64) (webui.List, error) {
+func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope string, now int64, grants map[actionConnection]catalog.Action, d *catalog.Deployment) (webui.List, error) {
 	var page webui.List
 	status, order := reviewStatus, "a.rowid DESC"
 	from := " FROM actions a"
@@ -141,6 +142,10 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 		from = " FROM actions a NOT INDEXED"
 	}
 	query := scopeSQL + "SELECT a.id,a.type,a.connection_id," + status + ",a.current_revision,a.expires_at,a.issuer,a.subject" + from + where + " ORDER BY " + order + " LIMIT ? OFFSET ?"
+	// Fetch payloads only for the authorized inbox page, in the same snapshot.
+	if name == webui.InboxPage {
+		query = "SELECT p.*,r.envelope FROM (" + query + ") p LEFT JOIN revisions r ON r.action_id=p.id AND r.revision=p.current_revision ORDER BY p.expires_at,p.id"
+	}
 	entries, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return page, err
@@ -148,10 +153,56 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 	defer func() { _ = entries.Close() }()
 	for entries.Next() {
 		var e webui.Entry
-		if err := entries.Scan(&e.ID, &e.Type, &e.AccountID, &e.Status, &e.Revision, &e.Expires, &e.Issuer, &e.Proposer); err != nil {
+		var envelope []byte
+		dest := []any{&e.ID, &e.Type, &e.AccountID, &e.Status, &e.Revision, &e.Expires, &e.Issuer, &e.Proposer}
+		if name == webui.InboxPage {
+			dest = append(dest, &envelope)
+		}
+		if err := entries.Scan(dest...); err != nil {
 			return page, err
+		}
+		if name == webui.InboxPage {
+			e.Alias = d.Aliases[e.Issuer][e.Proposer]
+			inboxPreview(&e, grants[actionConnection{e.Type, e.AccountID}], envelope)
 		}
 		page.Items = append(page.Items, e)
 	}
 	return page, entries.Err()
+}
+
+// Use declared fields of the stored revision. Never trust a separate summary.
+func inboxPreview(e *webui.Entry, a catalog.Action, envelope []byte) {
+	var v struct {
+		Contract string                     `json:"contract_sha256"`
+		Payload  map[string]json.RawMessage `json:"payload"`
+	}
+	if a.Validator == nil || json.Unmarshal(envelope, &v) != nil || v.Contract != a.SHA256 || v.Payload == nil {
+		return
+	}
+	e.Title = a.Validator.Title
+	if e.Title == "" {
+		e.Title = a.Definition.Description
+	}
+	for _, key := range []string{"to", "subject", "title", "body", "message", "content"} {
+		raw, ok := v.Payload[key]
+		if !ok {
+			continue
+		}
+		schema := a.SchemaAt("/" + key)
+		var value string
+		if schema == nil || json.Unmarshal(raw, &value) != nil {
+			continue
+		}
+		value = strings.Join(strings.Fields(value), " ")
+		if value == "" {
+			continue
+		}
+		if chars := []rune(value); len(chars) > 96 {
+			value = string(chars[:96]) + "…"
+		}
+		e.Preview = append(e.Preview, webui.Describe(key, schema, value))
+		if len(e.Preview) == 2 {
+			break
+		}
+	}
 }

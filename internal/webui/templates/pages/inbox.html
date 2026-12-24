@@ -7,7 +7,12 @@
   {{if .Items}}<div class="row heading"><h2>Needs review</h2><small>Earliest deadline first</small></div>{{end}}
   {{range .Items}}
     <a class="entry" href="/actions/{{.ID}}">
-      <span class="identity"><strong>{{.Type}}</strong><span>By <bdi title="{{.Issuer}}">{{.Proposer}}</bdi></span><span>{{.AccountID}} · Revision {{.Revision}} · #{{printf "%.8s" .ID}}</span></span>
+      <span class="identity">
+        <strong>{{or .Title .Type}}</strong>
+        {{range .Preview}}<span class="preview"><bdi>{{.Label}}</bdi> · <bdi>{{.Value}}</bdi></span>{{end}}
+        <span>By <bdi title="{{.Issuer}} · {{.Proposer}}">{{or .Alias .Proposer}}</bdi> · {{.AccountID}}</span>
+        <span>{{if .Title}}{{.Type}} · {{end}}Revision {{.Revision}} · #{{printf "%.8s" .ID}}</span>
+      </span>
       <span class="state" data-state="{{.Status}}">{{.Status}}</span>
       <span class="due">{{template "icon" "clock"}}<time data-countdown="Due" datetime="{{.Deadline}}">Due {{.Due}}</time></span>
       {{template "icon" "next"}}

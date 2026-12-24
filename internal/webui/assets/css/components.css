@@ -53,6 +53,8 @@ article { margin-block: 1rem; }
 .identity { display: grid; gap: .2rem; }
 .identity strong { font-size: 1.06rem; }
 .identity span, .due, .meta { font-size: .88rem; color: var(--muted); }
+.identity .preview { font-size: 1rem; color: var(--ink); }
+.preview bdi:first-child { font-weight: 600; color: var(--muted); }
 .entry > .icon, .entry small { color: var(--muted); }
 .due { display: inline-flex; gap: .4rem; align-items: center; font-variant-numeric: tabular-nums; }
 .entry .due, .entry small { justify-self: end; }

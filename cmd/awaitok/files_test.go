@@ -153,6 +153,28 @@ func attachmentDelivery(t *testing.T, signer *webhook.Signer) {
 		t.Fatal("review attachment")
 	}
 	s.page(t, s.token(t, "agent", "demo", nil), download, nil, "", http.StatusNotFound)
+	preview := download + "?preview=1"
+	if !strings.Contains(page, preview) {
+		t.Fatal("missing preview link")
+	}
+	s.page(t, s.token(t, "agent", "demo", nil), preview, nil, "", http.StatusNotFound)
+	for _, tc := range []struct{ path, kind, disposition string }{
+		{download, "application/octet-stream", "attachment"},
+		{preview, "text/plain; charset=utf-8", "inline"},
+	} {
+		req, err := http.NewRequest(http.MethodGet, "http://"+s.ui+tc.path, nil)
+		check(t, err)
+		req.Host = "ui.example.org"
+		req.Header.Set("Cf-Access-Jwt-Assertion", human)
+		resp, err := http.DefaultClient.Do(req)
+		check(t, err)
+		body, err := io.ReadAll(resp.Body)
+		check(t, resp.Body.Close())
+		check(t, err)
+		if resp.StatusCode != 200 || string(body) != content || resp.Header.Get("Content-Type") != tc.kind || !strings.HasPrefix(resp.Header.Get("Content-Disposition"), tc.disposition+";") || resp.Header.Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(resp.Header.Get("Cache-Control"), "no-store") {
+			t.Fatal(tc.path, resp.StatusCode, resp.Header)
+		}
+	}
 	stale := decisionForm(t, page, "approve")
 	edit := decisionForm(t, page, "edit")
 	edit.Set("remove", removed.ID)

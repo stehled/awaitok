@@ -9,7 +9,8 @@ import (
 
 type Entry struct {
 	Item
-	AccountID, Proposer, Issuer string
+	AccountID, Proposer, Issuer, Alias, Title string
+	Preview                                   []Field
 }
 
 type Account struct{ ConnectionLabel, ConnectionID, ExternalAccountID, Destination string }
@@ -23,7 +24,7 @@ type Action struct {
 	Account                               Account
 	Hash, BlockedRule, CSRF, Confirmation string
 	RequireConfirmation                   bool
-	Title, Proposer, Issuer               string
+	Title, Proposer, Issuer, Alias        string
 	Invalid, Editing                      bool
 	Errors                                []string
 	Fields                                Field
@@ -85,4 +86,31 @@ func (o Operation) Timeline() []AuditEvent {
 type Attempt struct {
 	At                 int64
 	Timestamp, Outcome string
+}
+
+// PreviewType limits browser rendering to formats recognized at upload.
+// Never infer a preview type from the proposer-supplied filename.
+func PreviewType(kind string) string {
+	switch kind {
+	case "text/plain":
+		return "text/plain; charset=utf-8"
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf":
+		return kind
+	}
+	return ""
+}
+
+type Attachments struct {
+	ActionID         string
+	Revision         int64
+	Files            []webhook.File
+	CanRead, Expired bool
+}
+
+func (a Action) Attachments() Attachments {
+	return Attachments{a.ID, a.Revision, a.Files, a.CanReadFiles, a.FilesExpired}
+}
+
+func (o Operation) Attachments(event AuditEvent) Attachments {
+	return Attachments{o.ID, event.Revision, event.Files, o.CanReadFiles, o.FilesExpired}
 }

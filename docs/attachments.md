@@ -165,7 +165,12 @@ Reject and blocked decisions still apply. The UI shows the escaped filename,
 ID, MIME type, size and SHA-256. Downloading requires `read_files` on **both**
 the action and Connection, plus approval access for a current pending or blocked
 revision or history access for a retained revision. Retry alone grants no file
-access. Files are served as downloads. Treat their contents as untrusted.
+access. The same checks apply to previews.
+
+In review and history, select the filename to open plain text, PNG, JPEG,
+GIF, WebP or PDF in a new tab. Your browser may download PDFs if its viewer
+is disabled. Use **Download** to save a copy. Other formats and executor
+requests always use the download response. Treat file contents as untrusted.
 Content sniffing cannot detect malware.
 
 Grant an array path such as `/attachments` in `edit_paths` to permit removal
