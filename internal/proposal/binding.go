@@ -37,6 +37,13 @@ func binding(a catalog.Action, id string, c catalog.Connection) (webhook.Envelop
 			parts = append(parts, c.ExecutorAuth.Fingerprint)
 		}
 	}
+	if c.ResultURL != "" {
+		if c.ExecutorAuth.Mode == "bearer" {
+			parts = append(parts, "execution-result-bearer-v1", c.ResultURL, c.ResultTokenTTL)
+		} else {
+			parts = append(parts, "execution-result-v1", c.ResultURL, c.ExecutorAuth.Fingerprint)
+		}
+	}
 	config, err := json.Marshal(parts)
 	if err != nil {
 		return webhook.Envelope{}, err

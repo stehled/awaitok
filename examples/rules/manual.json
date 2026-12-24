@@ -1,0 +1,7 @@
+{
+  "name": "Notes require review by default",
+  "action": "note.create",
+  "role": "operator",
+  "payload": {"title": "Shopping", "content": "Tea"},
+  "expected": {"decision": "manual", "rule_id": ""}
+}

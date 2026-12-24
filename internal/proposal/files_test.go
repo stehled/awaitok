@@ -1,6 +1,7 @@
 package proposal
 
 import (
+	"awaitok/internal/blob"
 	"awaitok/internal/catalog"
 	"errors"
 	"io/fs"
@@ -31,10 +32,19 @@ func hasTestFile(t *testing.T, s *Store, id string) bool {
 	}
 	return true
 }
+
+type fakeCapacity struct {
+	blob.Store
+	free int64
+}
+
+func (f *fakeCapacity) AvailableBytes() (int64, error) { return f.free, nil }
+
 func TestReservationLifecycle(t *testing.T) {
 	s, _ := reviewFixture(t)
 	p := catalog.Principal{Issuer: "demo", Subject: "author"}
 	f := catalog.FileSettings{Enabled: true, PublicBaseURL: "https://files.example.org", Storage: 8, Types: []string{"text/plain"}, Grants: map[string][]string{"upload": {"writer"}}}
+	f.MinFree = 100
 	f.Upload.Max = 4
 	f.Upload.User = 4
 	f.Upload.TTL = 60
@@ -46,6 +56,13 @@ func TestReservationLifecycle(t *testing.T) {
 	}
 	handler := s.Files(d)
 	a := uploadArgs{Filename: "note.txt", Size: 4, MIME: "text/plain", Request: "reserve"}
+	disk := &fakeCapacity{s.blobs, 103}
+	s.blobs = disk
+
+	if !s.reserve(t.Context(), p, f, a).IsError {
+		t.Fatal("reservation crossed free space floor")
+	}
+	disk.free = 104
 	first := s.reserve(t.Context(), p, f, a).StructuredContent.(map[string]any)
 	second := s.reserve(t.Context(), p, f, a).StructuredContent.(map[string]any)
 	id := first["file_id"].(string)
@@ -72,9 +89,26 @@ func TestReservationLifecycle(t *testing.T) {
 			t.Fatalf("got %d want %d", w.Code, want)
 		}
 	}
+	disk.free = 103
+	upload(second, "text", http.StatusInsufficientStorage)
+	disk.free = 104
+	if !s.startWrite(100, 4) {
+		t.Fatal("expected room for one writer")
+	}
+	upload(second, "text", http.StatusInsufficientStorage)
+	s.finishWrite(4)
 	upload(first, "text", http.StatusNotFound)
 	upload(second, "\x00bin", http.StatusUnsupportedMediaType)
 	upload(second, "text", http.StatusCreated)
+	metrics, err := s.Metrics(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []string{"files_min_free_bytes 100", "files_quota_bytes 8", "files_stored 1", "files_stored_bytes 4", "files_available_bytes 104", "files_reserved_bytes 0", "files_upload_bytes_total 4", "files_space_refusals_total 3"} {
+		if !strings.Contains(metrics, "awaitok_"+sample+"\n") {
+			t.Fatal(sample, metrics)
+		}
+	}
 	if _, err := s.db.Exec("UPDATE uploads SET expires=0 WHERE id=?", id); err != nil {
 		t.Fatal(err)
 	}

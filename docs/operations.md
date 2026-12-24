@@ -11,8 +11,12 @@ follow the [JWT gateway guide](gateway.md) instead of the Cloudflare steps.
 
 ## Upgrade the review database
 
-Before starting the first build with SQLite schema version 8, take a
-[verified backup](backup.md). Schema 8 moves attachment content to `files/`
+Before starting the first build with SQLite schema version 9, take a
+[verified backup](backup.md). Schema 9 preserves existing deletion jobs and adds
+retry counts and deadlines. See [storage checks](attachments.md#check-file-storage)
+for the read-only CLI and monitoring.
+
+Schema 8 moves attachment content to `files/`
 and adds a durable deletion queue. On upgrades from schemas 6 and 7 the
 service exports completed files and verifies their digests before dropping
 the old content table. Reserve space for the exported files and SQLite
@@ -28,7 +32,7 @@ and delivery state, builds list indexes and installs transactional triggers
 for the inbox change counter and delivery state. Allow time and free disk
 space for a write transaction over the existing data.
 
-An older binary rejects version 8. For a rollback, stop writes and restore
+An older binary rejects version 9. For a rollback, stop writes and restore
 the pre-upgrade backup into a separate directory. Reconcile any decisions
 or deliveries made after that snapshot with executors before resuming.
 

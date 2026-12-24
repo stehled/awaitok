@@ -26,7 +26,8 @@ Only `provider` and `url_file` are required. Omitting `types` selects all
 configured action types across all Connections. The example shows the default
 events and retry settings. An explicit event list replaces the defaults.
 Also available are `action.approved`, `action.rejected`, `action.expired`
-and `delivery.delivered`. Only actual state transitions enqueue events.
+and `delivery.delivered`, plus the optional workflow events described below.
+Only actual state transitions enqueue events.
 A proposal replay never repeats an event.
 
 The receiver gets an HTTP POST with [JSON v1](../pkg/schema/notification-v1.json).
@@ -50,6 +51,78 @@ work until restored. Each of up to 32 destinations has an independent worker.
 The link requires a separate authorized review session. Notifications are
 unsigned and confer no approval or execution authority. Use a receiver for
 custom formatting. Text templates never change the generic webhook body.
+
+## Resume an agent workflow
+
+Configure a generic webhook on the server. A workflow runner saves the
+returned `action_id` alongside its own run ID. It needs no persistent MCP
+connection. The agent cannot choose or override the callback destination.
+
+```json
+{
+  "notifications": {
+    "runner": {
+      "provider": "webhook",
+      "url_file": "/run/secrets/runner-url",
+      "types": ["note.create"],
+      "connections": ["personal"],
+      "proposer": {
+        "issuer": "https://your-team.cloudflareaccess.com",
+        "subject": "demo"
+      },
+      "events": [
+        "action.approved", "action.rejected", "action.expired",
+        "delivery.delivered", "delivery.exhausted", "delivery.suspended",
+        "delivery.unknown", "execution.soft_fail", "execution.succeeded", "execution.failed"
+      ]
+    }
+  }
+}
+```
+
+The optional `connections` and `proposer` filters apply to generic webhooks.
+All supplied filters must match. AwaitOK checks the original proposer's
+issuer and subject and the action's frozen Connection. A delegated identity
+may represent several agents. Route individual runs by action ID.
+Changing the proposer or Connection filter pauses existing queued events
+for that route until the original scope is restored.
+
+| Event | Meaning |
+| --- | --- |
+| `action.approved` | The approval was recorded. Delivery can still fail. |
+| `action.rejected`, `action.expired` | Stop waiting for approval. |
+| `delivery.delivered` | The executor acknowledged receipt. |
+| `delivery.exhausted`, `delivery.suspended`, `delivery.unknown` | Investigate the outcome before repeating any operation. |
+| `execution.soft_fail` | The executor reported no effect. Check the current delivery state for remaining retries. |
+| `execution.succeeded`, `execution.failed` | The executor submitted an [authenticated terminal result](webhook.md#execution-results). |
+
+```mermaid
+sequenceDiagram
+    participant R as Workflow runner
+    participant A as AwaitOK
+    participant E as Executor
+    R->>A: Propose over MCP
+    A-->>R: action_id
+    R->>R: Save mapping and pause run
+    A->>E: Approved webhook
+    E-->>A: 201
+    E->>A: Signed terminal result
+    A->>R: Notification with action_id and event
+    R-->>A: 204 after durable enqueue
+    R->>A: get_action with proposer credentials
+    A-->>R: Current authorized state
+    R->>R: Resume matching run once
+```
+
+Treat an unsigned webhook as a wake-up signal. Protect the endpoint,
+persist the event before acknowledging it, and deduplicate by event ID.
+Use only a locally known action ID and the original proposer's authenticated
+`get_action` response to decide whether to resume. Never follow a supplied
+review URL automatically. Recheck status after saving the mapping in case a
+fast notification arrived first, and reconcile outstanding runs on recovery
+if delivery retries were exhausted. Without result reporting the
+last positive signal is receipt. Choose the desired completion point per
+executor. AwaitOK cannot restart an inactive model on its own.
 
 ## Discord
 

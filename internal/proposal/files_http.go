@@ -79,6 +79,11 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, d *catalog.Deploy
 		http.Error(w, "metadata mismatch", http.StatusBadRequest)
 		return
 	}
+	if !s.startWrite(f.MinFree, size) {
+		http.Error(w, "insufficient storage", http.StatusInsufficientStorage)
+		return
+	}
+	defer s.finishWrite(size)
 	body := bufio.NewReader(r.Body)
 	prefix, err := body.Peek(int(min(size, 512)))
 	if err != nil {
@@ -92,6 +97,7 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, d *catalog.Deploy
 	}
 	sha, err := s.blobs.Put(ctx, id, size, body)
 	if err != nil {
+		s.storage.writeErrors.Add(1)
 		s.discardPending(id)
 		if errors.Is(err, io.ErrUnexpectedEOF) {
 			http.Error(w, "incomplete upload", http.StatusBadRequest)
@@ -104,10 +110,12 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, d *catalog.Deploy
 	var stored string
 	err = s.db.QueryRowContext(ctx, `UPDATE uploads SET sha=?,token_hash=NULL,expires=? WHERE id=? AND token_hash=? AND expires>? AND sha='' RETURNING id`, sha, now+f.Upload.Unattached, id, token, now).Scan(&stored)
 	if err != nil {
+		s.storage.writeErrors.Add(1)
 		s.discardPending(id)
 		http.Error(w, "reservation changed", http.StatusConflict)
 		return
 	}
+	s.storage.uploadBytes.Add(size)
 	w.WriteHeader(http.StatusCreated)
 }
 
@@ -188,7 +196,7 @@ func (s *Store) download(w http.ResponseWriter, r *http.Request, d *catalog.Depl
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("ETag", strconv.Quote(f.SHA256))
-		http.ServeContent(w, r, "", time.Time{}, content)
+		http.ServeContent(&downloadMeter{ResponseWriter: w, stats: &s.storage}, r, "", time.Time{}, content)
 		return
 	}
 	http.NotFound(w, r)

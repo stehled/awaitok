@@ -46,6 +46,7 @@ tokens out of prompts and action payloads.
 | --- | --- |
 | `files.grants.upload` | Roles that may reserve, inspect and delete their own files |
 | `files.allowed_content_types` | Exact MIME types after Go content sniffing, without parameters |
+| `files.min_free_bytes` | Free space to leave on the attachment volume, default 268435456 (256 MiB) |
 | `files.upload.max_file_bytes` | Maximum size of one file |
 | `files.upload.max_user_bytes`, `files.max_storage_bytes` | Per-principal and global byte budgets, including reservations and retained files |
 | `files.upload.token_ttl_seconds` | Upload deadline from reservation, default 900 |
@@ -231,6 +232,75 @@ When a byte budget is full, AwaitOK refuses new reservations. It does not
 evict earlier files. Budget extra space for database pages, journals and
 [backups](backup.md). Deleting rows frees pages for reuse and may leave the
 database file at its previous size.
+
+## Check file storage
+
+Run the following command against the service data directory. Stop writes
+first for a consistent result. A live PUT or purge can produce transient
+findings between the database query and the directory scan.
+
+```sh
+AWAITOK_DATA_DIR=/srv/awaitok/data awaitok files reconcile
+```
+
+The command opens SQLite read-only and scans regular files in the managed
+layout. It skips symbolic links and unrelated paths. It never migrates the
+database, creates directories, deletes files or starts workers. A clean run
+exits 0. Findings produce JSON on stdout and exit 1. Treat any execution
+error or missing report as a failed check.
+
+```json
+{"checked":3,"pending_deletes":1,"orphaned":["ab1234"],"incomplete":[],"missing":[],"wrong_size":[]}
+```
+
+- `checked` counts managed files on disk. `pending_deletes` counts queued
+  IDs, including files already removed. These jobs are excluded from findings.
+- `orphaned` lists IDs without an upload or deletion record. A `.part`
+  suffix identifies a staging file. Confirm the correct volume and database
+  pair before moving anything to quarantine.
+- `incomplete` lists unfinished writes with metadata. An unused reservation
+  with no bytes is normal. Startup recovers interrupted reservations.
+- `missing` and `wrong_size` indicate completed uploads requiring investigation.
+  Restore the matching [backup](backup.md) if needed. This scan compares
+  sizes only. Startup also verifies SHA-256.
+
+On Linux and macOS, each new reservation checks the available bytes after
+accounting for all pending reservations and the proposed upload. PUT checks
+again, counting the full size of concurrent writers. If the check fails or
+free space cannot be measured, new reservations fail and PUT returns HTTP
+507 without consuming the token. Use a volume that supports free-space
+reporting. Size the reserve for SQLite journals and other local writers.
+These checks cannot prevent other processes from filling the volume.
+
+The first deletion retry waits one second. Each failure doubles the delay
+up to a maximum of five minutes. SQLite persists the schedule across restarts. Busy
+uploads are deferred for one second. Each sweep selects up to 128 due jobs.
+
+### Attachment metrics
+
+Enable `management.metrics` on the private management listener. All samples
+below use the `awaitok_files_` prefix without file, token or user labels.
+
+| Suffix | Meaning |
+| --- | --- |
+| `stored`, `stored_bytes` | Completed uploads and their logical bytes |
+| `reserved_bytes`, `quota_bytes` | Pending reservations and configured global budget |
+| `available_bytes`, `min_free_bytes` | Filesystem space available to AwaitOK (−1 if unknown) and configured reserve |
+| `pending_deletes`, `retrying_deletes` | All queued deletions and the subset with failures |
+| `upload_bytes_total`, `download_bytes_total` | Committed upload bytes and response content bytes, including ranges |
+| `write_errors_total`, `delete_errors_total` | Failed writes or finalizations and failed deletion attempts |
+| `space_refusals_total` | Reservation and PUT space checks that failed |
+
+Counters ending in `_total` reset on restart. The other values are gauges.
+Stored bytes exclude orphaned and queued files. For alerts, compare free
+space to the reserve and flag a persistent retry backlog. For example,
+evaluate these PromQL expressions separately for five minutes.
+
+```promql
+awaitok_files_available_bytes <= awaitok_files_min_free_bytes
+awaitok_files_retrying_deletes > 0
+increase(awaitok_files_space_refusals_total[10m]) > 0
+```
 
 ## Signed download access
 

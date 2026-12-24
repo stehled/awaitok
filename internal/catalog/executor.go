@@ -29,8 +29,8 @@ func (d *Deployment) loadExecutorKeys(root *os.Root) error {
 		if auth.Mode != "signature" {
 			continue
 		}
-		if !c.Files.Enabled {
-			return fmt.Errorf("connection %s: executor signatures require files", id)
+		if !c.Files.Enabled && c.ResultURL == "" {
+			return fmt.Errorf("connection %s: executor signatures require files or results", id)
 		}
 		if auth.Profile == webhook.Hybrid && auth.MLDSA.ID == auth.Ed25519.ID {
 			return fmt.Errorf("connection %s: hybrid executor keys need distinct IDs", id)

@@ -24,6 +24,12 @@
             "pattern": "^[a-z0-9.+-]+/[a-z0-9.+-]+$"
           }
         },
+        "min_free_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 268435456,
+          "maximum": 1099511627776
+        },
         "max_storage_bytes": {
           "type": "integer",
           "minimum": 1,
@@ -116,6 +122,8 @@
         "upload"
       ]
     },
+    "require_signed_results": {"type":"boolean","default":false},
+    "result_listen": {"type":"string","minLength":1},
     "management": {
       "type":"object","additionalProperties":false,
       "properties":{"listen":{"type":"string","minLength":1},"metrics":{"type":"boolean"}}
@@ -181,9 +189,11 @@
             "additionalProperties":{"type":"string","maxLength":2000}
           },
           "types":{"$ref":"#/$defs/names"},
+          "proposer":{"$ref":"#/properties/roles/additionalProperties/items"},
+          "connections":{"$ref":"#/$defs/names"},
           "events":{"type":"array","minItems":1,"uniqueItems":true,
             "items":{"enum":["action.pending","action.blocked","delivery.exhausted","delivery.suspended",
-              "action.approved","action.rejected","action.expired","delivery.delivered"]}},
+              "action.approved","action.rejected","action.expired","delivery.delivered","delivery.unknown","execution.succeeded","execution.failed", "execution.soft_fail"]}},
           "max_attempts":{"type":"integer","minimum":1},
           "initial_backoff_seconds":{"type":"integer","minimum":1},
           "max_backoff_seconds":{"type":"integer","minimum":1},
@@ -393,6 +403,13 @@
     "access"
   ],
   "additionalProperties": false,
+  "if": {"required":["require_signed_results"],"properties":{"require_signed_results":{"const":true}}},
+  "then": {
+    "properties":{"connections":{"additionalProperties":{
+      "if":{"required":["result_url"]},
+      "then":{"properties":{"executor_auth":{"properties":{"mode":{"const":"signature"}}}}}
+    }}}
+  },
   "$defs": {
     "days": {"type":"integer","minimum":1,"maximum":100000000000},
     "retention": {
@@ -441,8 +458,21 @@
     "connection": {
       "type": "object",
       "required": ["label", "destination", "auth", "grants"],
+      "dependentRequired": {"result_url":["executor_auth"],"result_token_ttl_seconds":["result_url"]},
+      "if":{"required":["result_token_ttl_seconds"]},
+      "then":{"properties":{"executor_auth":{"properties":{"mode":{"const":"bearer"}}}}},
       "additionalProperties": false,
       "properties": {
+        "delivery": {
+          "type":"object", "additionalProperties":false,
+          "properties":{
+            "max_in_flight":{"type":"integer","minimum":1,"maximum":32},
+            "failure_threshold":{"type":"integer","minimum":1,"maximum":1000},
+            "cooldown_seconds":{"type":"integer","minimum":1,"maximum":86400}
+          }
+        },
+        "result_token_ttl_seconds": {"type":"integer","minimum":1,"maximum":86400,"default":3600},
+        "result_url": {"type":"string","format":"uri","pattern":"^https://"},
         "executor_auth": {"$ref": "#/$defs/executorAuth"},
         "files": {
           "type": "object",

@@ -36,11 +36,11 @@ Optional top-level settings in deployment.json default to
 | /health/startup | Initialization including migrations completed | Connection unavailable during initialization |
 | /health/live | HTTP process responds | Connection unavailable if stopped |
 | /health/ready or /health | SQLite outbox readable and service accepting work | 503 on drain or failed check |
-| /metrics | Prometheus gauges when enabled | 404 by default |
+| /metrics | Prometheus gauges and counters when enabled | 404 by default |
 
 Probes are unauthenticated. Restrict network access. No external dependency
 is polled. Retained action and delivery counts are gauges and can fall after
-purges. The oldest queued revision age is measured from its approval.
+purges. See [attachment metrics and alert examples](attachments.md#attachment-metrics). The oldest queued revision age is measured from its approval.
 Use `docker compose exec -T awaitok /awaitok healthcheck /install/config/deployment.json`
 for a custom bind address. See [Kubernetes](../examples/kubernetes/README.md)
 for Pod IP probes. SIGTERM marks readiness unavailable and stops new work.

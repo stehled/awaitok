@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"time"
 )
 
 // A pending row is the write intent. A crash before committing SHA-256
@@ -58,7 +59,11 @@ func (s *Store) discardPending(id string) {
 // Object deletion happens only after the transaction removing its metadata
 // commits. Failed deletes remain queued for the next sweep or restart.
 func (s *Store) drainDeletes(ctx context.Context) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM pending_file_deletes ORDER BY rowid LIMIT 128")
+	if !s.deleting.TryLock() {
+		return
+	}
+	defer s.deleting.Unlock()
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM pending_file_deletes WHERE retry_at<=? ORDER BY retry_at,rowid LIMIT 128", time.Now().UnixMilli())
 	if err != nil {
 		if ctx.Err() == nil {
 			activity.Log(slog.LevelError, "files", "cleanup_failed")
@@ -81,14 +86,23 @@ func (s *Store) drainDeletes(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if _, busy := s.writing.LoadOrStore(id, true); busy {
-			continue
+		_, busy := s.writing.LoadOrStore(id, true)
+		if !busy {
+			err = s.blobs.Delete(ctx, id)
+			s.writing.Delete(id)
 		}
-		err = s.blobs.Delete(ctx, id)
-		if err == nil {
+		switch {
+		case busy:
+			_, err = s.db.ExecContext(ctx, "UPDATE pending_file_deletes SET retry_at=? WHERE id=?", time.Now().Add(time.Second).UnixMilli(), id)
+		case err == nil:
 			_, err = s.db.ExecContext(ctx, "DELETE FROM pending_file_deletes WHERE id=?", id)
+		case ctx.Err() == nil:
+			s.storage.deleteFailures.Add(1)
+			// Back off from one second to five minutes, including across restart.
+			_, scheduleErr := s.db.ExecContext(ctx, `UPDATE pending_file_deletes
+ SET retry_at=?+1000*min(300,1 << min(attempts,9)), attempts=attempts+1 WHERE id=?`, time.Now().UnixMilli(), id)
+			err = errors.Join(err, scheduleErr)
 		}
-		s.writing.Delete(id)
 		if err != nil && ctx.Err() == nil {
 			activity.Log(slog.LevelError, "files", "cleanup_failed")
 		}

@@ -96,6 +96,8 @@ func (s *Store) ConfigureRetention(d *catalog.Deployment) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.storage.minFree = d.Files.MinFree
+	s.storage.quota = d.Files.Storage
 	s.deliveredFileMillis = deliveredMillis
 	s.unresolvedFileMillis = d.Files.Retention.Unresolved * 1000
 	if s.unresolvedFileMillis == 0 {
@@ -180,6 +182,7 @@ func (s *Store) expireMetadata(ctx context.Context) error {
 	for _, q := range []string{
 		`DELETE FROM download_nonces WHERE expires<=?/1000`,
 		`DELETE FROM file_grants WHERE expires<=?/1000`,
+		`DELETE FROM result_grants WHERE expires<=?/1000`,
 		`DELETE FROM uploads WHERE id IN (SELECT id FROM uploads WHERE action_id IS NULL AND expires<=?/1000 LIMIT 16)`,
 		`UPDATE actions SET status='expired' WHERE id IN (SELECT id FROM actions WHERE status IN ('pending','blocked') AND expires_at<=? LIMIT 64)`,
 		`DELETE FROM audit WHERE id IN (SELECT e.id FROM audit e JOIN actions a ON a.id=e.action_id JOIN retention USING(type) WHERE at<=?-audit_ms LIMIT 64)`,
@@ -242,6 +245,9 @@ func (s *Store) expireMetadata(ctx context.Context) error {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM file_grants WHERE action_id=?", id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM execution_rounds WHERE action_id=?", id); err != nil {
 			return err
 		}
 		if legacy {

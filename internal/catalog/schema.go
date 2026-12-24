@@ -59,6 +59,21 @@ func decode(kind string, raw []byte, out any) error {
 	return json.Unmarshal(raw, out)
 }
 
+// DecodeFixture checks operator input against an embedded offline schema.
+func DecodeFixture(kind string, raw []byte, out any) error {
+	return decode(kind, raw, out)
+}
+
+// InspectContract validates an imported contract without loading a deployment.
+func InspectContract(raw []byte) (Contract, error) {
+	var c Contract
+	if err := decode("contract", raw, &c); err != nil {
+		return c, err
+	}
+	_, err := compile(c.InputSchema)
+	return c, err
+}
+
 // ValidateExample checks a standalone executor sample against a local contract.
 func ValidateExample(raw, payload []byte) (string, error) {
 	var c Contract

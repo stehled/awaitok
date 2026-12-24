@@ -48,6 +48,7 @@ type Editor struct {
 type Change struct{ Path, Before, After string }
 
 type Operation struct {
+	Execution    string
 	CanReadFiles bool
 	FilesExpired bool
 	Item

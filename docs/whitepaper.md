@@ -24,7 +24,7 @@ The design assumes a trusted deployment operator, gateway, host and executor. It
 
 ### How to read this paper
 
-Sections 1 through 7 describe the implementation, including how one contract drives MCP validation and the review UI. Sections 8 and 9 explore how an internal deployment could discover a service's contracts through `/.well-known/awaitok.json`. AwaitOK currently reads local files only.
+Sections 1 through 7 describe the implementation, including how one contract drives MCP validation and the review UI. Sections 8 and 9 describe how an operator can discover a service's contracts through `/.well-known/awaitok.json`. The running service reads local contracts only.
 
 ## 1. From contract to proposal
 
@@ -274,13 +274,13 @@ The server opens management after initialization. Liveness tests HTTP responsive
 
 Notifications and executor requests have different semantics. An unsigned notification informs a subscriber of a transition and accepts any 2xx reply. It grants no authority to execute an action. Protect notification destinations and minimize the data disclosed to third parties.
 
-Audit rows support investigation within the configured retention period. A database administrator can modify them. Deployments requiring independent evidence need a separate, protected audit destination.
+Audit rows support investigation within the configured retention period. A database administrator can modify them. Keep [signed checkpoints](operator-cli.md#signed-audit-exports) in independently protected storage. They cover events present at export time.
 
 See [production deployment](https://github.com/stehled/awaitok/blob/main/docs/production.md), [notifications](https://github.com/stehled/awaitok/blob/main/docs/notifications.md) and [recovery](https://github.com/stehled/awaitok/blob/main/docs/backup.md).
 
 ## 8. Discovering a service's contracts
 
-**Proposal.** An operator enters a service origin such as `https://notes.example.org`. An administrative tool requests one predictable URL to discover the actions the service offers. Each provider publishes its own manifest and contracts on its own domain.
+An operator enters a service origin such as `https://notes.example.org`. An administrative tool requests one predictable URL to discover the actions the service offers. Each provider publishes its own manifest and contracts on its own domain.
 
 ```http
 GET /.well-known/awaitok.json HTTP/1.1
@@ -324,11 +324,11 @@ The proposed names awaitok.json and awaitok are absent from the [IANA registry](
 
 ## 9. From discovery to local approval
 
-**Proposal.** Resolve the manifest when preparing a deployment. The operator selects an exact action version and approves a digest. AwaitOK continues to use local files if the publisher changes its manifest or goes offline.
+Resolve the manifest when preparing a deployment. The operator selects an exact action version and approves a digest. AwaitOK continues to use local files if the publisher changes its manifest or goes offline.
 
 ### Example selection for an internal instance
 
-The record below illustrates input to a future import tool. The origin determines the manifest URL. The type and version select a single entry. The digest corresponds to the repository's [example note contract](https://github.com/stehled/awaitok/blob/main/examples/config/note.create.json), including its final newline. The current deployment.json schema does not accept this record.
+The record below illustrates the values used by the import CLI. The origin determines the manifest URL. The type and version select a single entry. The digest corresponds to the repository's [example note contract](https://github.com/stehled/awaitok/blob/main/examples/config/note.create.json), including its final newline. The current deployment.json schema does not accept this record.
 
 ```json
 {
@@ -339,15 +339,15 @@ The record below illustrates input to a future import tool. The origin determine
 }
 ```
 
-### How an import would work
+### How an import works
 
 1. Fetch `/.well-known/awaitok.json` from the approved HTTPS origin. Apply size and time limits to both downloads. Send no executor credentials and follow no redirects.
 2. Reject unknown manifest versions, duplicate type and version pairs or a missing selection. Resolve the selected href and require the same origin and the normalized path prefix `/.well-known/awaitok/`. Fetch only that contract.
 3. Check that the file declares the selected type and version. Validate the schema offline. For first use, review the bytes or verify a signature against a separately trusted key. For repeat imports, require the locally approved SHA-256 digest.
-4. Stage the verified file under `actions.d/note.create.json`. Validate the local configuration before activation. A failed import leaves the active deployment unchanged. MCP discovery, the review UI and delivery require no contact with the manifest host.
+4. Stage the verified file in a new directory alongside its lockfile. Validate the local configuration before activation. A failed import leaves the active deployment unchanged. MCP discovery, the review UI and delivery require no contact with the manifest host.
 
 ### Updates require a decision
 
 Suppose version 2 adds an optional recipient field. Existing payloads still validate, but new proposals could disclose notes to another person. Review the labels, possible effects and local rules before changing the version and digest. Pending approvals must never follow a moving reference.
 
-Today operators can obtain a contract manually, verify its hash and follow the [configuration guide](https://github.com/stehled/awaitok/blob/main/docs/configuration.md). Manifest discovery and automated import remain proposed features.
+See the [operator CLI](operator-cli.md) for discovery, signature verification, version checks and offline rule tests.

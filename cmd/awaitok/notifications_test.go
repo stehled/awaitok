@@ -188,6 +188,16 @@ func TestNotificationValidation(t *testing.T) {
 	n["mode"] = "update"
 	validate(false)
 	delete(n, "mode")
+	n["events"] = []string{"execution.succeeded", "execution.failed", "delivery.unknown"}
+	n["proposer"] = obj{"issuer": "https://id.example.org", "subject": "demo"}
+	n["connections"] = []string{"local"}
+	validate(true)
+	n["connections"] = []string{"missing"}
+	validate(false)
+	delete(n, "connections")
+	n["provider"] = "discord"
+	validate(false)
+	n["provider"] = "webhook"
 	n["url_file"] = notificationURL(t, "http://example.invalid/"+secret)
 	validate(false)
 }

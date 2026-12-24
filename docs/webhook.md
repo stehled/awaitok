@@ -51,3 +51,229 @@ Check the request method, host, path and query against trusted settings. Use the
 ## Delivery
 
 Only 200 and 201 acknowledge responsibility. No response body is required. AwaitOK retries all other statuses and transport failures within its attempt and retention limits, without following redirects. Each retry signs the same bytes and key again under the approved profile. For example, if the receiver commits revision 2 and its 201 is lost, the retry carries the same UUID.2 and digest. Return 200 after finding the matching durable record. Exhaustion leaves the effect unknown.
+
+## Delivery limits
+
+Connections with the same exact destination URL share one limit and must
+use matching settings. The default is one in-flight request per destination.
+Up to 32 requests run concurrently across the process. Set the following
+object inside each relevant Connection to allow two requests and pause
+after five consecutive failures.
+
+```json
+{
+  "delivery": {
+    "max_in_flight": 2,
+    "failure_threshold": 5,
+    "cooldown_seconds": 30
+  }
+}
+```
+
+Omit `failure_threshold` to disable the circuit breaker. While paused,
+due jobs keep their attempts. After the cooldown and all previous requests
+finish, one due request probes the target. HTTP 200 or 201 restores normal
+delivery. Other results restart the pause. Breaker state is process-local.
+Durable attempts, leases, delivery keys and retry deadlines survive restart.
+Parallel delivery does not guarantee completion order.
+
+## Rotate signing keys
+
+Give each generation a new key ID. First install both public keys at the
+executor. Use the verifier's optional `KeyWindows` to bound overlap. Once
+enabled, the map must include every trusted ID, including both algorithms
+for hybrid signatures. Times are Unix seconds. A zero bound is open.
+
+```go
+verifier.KeyWindows = map[string]webhook.KeyWindow{
+    "old": {NotAfter: cutover.Add(10 * time.Minute).Unix()},
+    "new": {NotBefore: cutover.Add(-time.Minute).Unix()},
+}
+```
+
+Switch the AwaitOK key file and ID at cutover and restart. The receiver
+checks creation against the lower bound and receipt against the exclusive
+upper bound. Remove retired keys after the overlap. Keep the approved
+signature profile unchanged. Changing pinned executor credentials for
+downloads or result reports changes the Connection binding.
+
+## Execution results
+
+A 200 or 201 acknowledges durable receipt. An executor may later report
+one outcome per execution. Configure a separate top-level listener, for example
+`"result_listen": "127.0.0.1:8084"`. Forward only the result path from a
+dedicated HTTPS origin and preserve its Host header. Use a private container
+network and a reachable bind address if the proxy is in another container.
+
+Set `executor_auth.mode` explicitly on every Connection with a `result_url`.
+It also controls file download authentication for that Connection. The
+outbound action is always signed by AwaitOK. The executor chooses neither
+the authentication mode nor the result endpoint at runtime.
+
+| Connection mode | What the executor sends back |
+| --- | --- |
+| `bearer` | A short-lived token issued by AwaitOK and the execution ID |
+| `signature` | A signed HTTP request using the locally pinned executor key |
+
+Set top-level `"require_signed_results": true` to reject bearer result
+configurations at startup. This policy allows Connections without result
+reporting. It does not force signing of file-only downloads. A signature
+route never falls back to bearer authentication. Changing mode or bearer
+lifetime changes the approval binding.
+
+### Bearer execution results
+
+Merge these settings into Connection `personal` for a keyless executor.
+
+```json
+{
+  "result_url": "https://results.example.org/v1/results/personal",
+  "executor_auth": {"mode": "bearer"},
+  "result_token_ttl_seconds": 3600
+}
+```
+
+Use HTTPS for both endpoints. Only a loopback IP may receive the original
+webhook over HTTP during development. AwaitOK signs two additional headers
+after `"awaitok-execution-id"` in order, `"awaitok-result-token"` and
+`"awaitok-result-expires"`. The token starts with `akr_` and contains 32
+random bytes encoded as unpadded Base64url. Expiry is in Unix seconds.
+The TTL defaults to 3600 seconds and accepts 1 through 86400 seconds.
+
+After verifying the webhook, keep `Envelope.ExecutionID` and
+`Envelope.ResultAccess` in protected job storage. These fields are omitted
+from JSON serialization. Never log the token. Send the callback only to
+the trusted, locally configured URL and disable redirects.
+
+```go
+req, err := original.NewBearerResultRequest(ctx, resultURL, "succeeded", time.Now())
+```
+
+```http
+POST /v1/results/personal HTTP/1.1
+Host: results.example.org
+Authorization: Bearer akr_<token>
+AwaitOK-Execution-ID: ake_<execution>
+Content-Type: application/json
+
+{"outcome":"succeeded"}
+```
+
+A token authorizes one execution outcome, including a request for a soft
+retry. Anyone possessing it and the matching execution ID can report that
+outcome. Use signature mode when the executor must prove its identity.
+AwaitOK stores only the token hash and resolves the action and revision
+from the execution record. File tokens cannot authorize callbacks.
+Each transport attempt issues a fresh token. Previous grants for the same
+execution remain usable until expiry or payload purge. A soft retry gets
+a new execution ID. An expired token returns 401. There is no refresh
+endpoint or automatic redelivery on expiry. Allow for queue and retry time.
+
+### Signed execution results
+
+Merge the following settings into Connection `personal`. The executor holds
+the private key. Use a separate key from AwaitOK's delivery signer. Mount
+the public key relative to the deployment file.
+
+```json
+{
+  "result_url": "https://results.example.org/v1/results/personal",
+  "executor_auth": {
+    "mode": "signature",
+    "profile": "ml-dsa-44",
+    "ml_dsa_44": {"key_id":"worker-1","public_key_file":"keys/worker.pub"}
+  }
+}
+```
+
+```mermaid
+sequenceDiagram
+    participant A as AwaitOK
+    participant E as Executor
+    A->>E: Signed action, stable delivery key
+    E->>E: Persist job and deduplicate
+    E-->>A: 201
+    A->>A: Record delivered
+    E->>E: Complete job and persist outcome
+    E->>A: Signed POST /v1/results/personal
+    A->>A: Record outcome and audit event atomically
+    A-->>E: 201 or 200 on replay
+```
+
+After verifying the original request, retain its action ID, revision,
+Connection ID, configuration digest and `Envelope.ExecutionID`. Pin the
+callback URL locally.
+Generate a fresh signed request for each retry and disable redirects.
+
+```go
+req, err := executorSigner.NewResultRequest(ctx, resultURL, original, "succeeded", time.Now())
+```
+
+The request uses the webhook signature format and the original delivery
+key. The JSON envelope has type `awaitok.result.v1`, destination equal to
+the callback URL, the original action ID, revision, Connection ID and
+configuration digest, and a string outcome as payload. The body limit is 8192 bytes. No file token is sent.
+
+### Callback responses
+
+For either mode, the first outcome for an execution ID returns 201. An identical outcome returns 200. A
+conflicting outcome or a callback before delivery is recorded returns 409.
+Retry an early report with bounded backoff, then reconcile persistent
+conflicts. Invalid signatures return 401. Stale bindings, purged actions
+and wrong revisions return 404. Report before payload retention expires.
+A changed result URL or executor key requires reviewing the new binding.
+
+Configure [workflow notifications](notifications.md#resume-an-agent-workflow) to alert a runner when the outcome arrives.
+The delivery detail and the owner's `get_action` expose the outcome.
+`delivery_status` stays `delivered` even when `execution_status` is `failed`.
+If the latter is absent, no terminal report has been recorded.
+
+### Execution identity and retries
+
+| Report | Behavior |
+| --- | --- |
+| `succeeded` | Record terminal success. |
+| `hard_fail` or legacy `failed` | Record terminal `failed` and stop. |
+| `soft_fail` | Confirm that no effect occurred and request another attempt. |
+
+For Connections with `result_url`, AwaitOK sends a random 256-bit
+`AwaitOK-Execution-ID` (`ake_` followed by unpadded Base64url). The webhook signature covers
+`"awaitok-execution-id"` after any file headers. Both callback modes return
+this ID. Signed callbacks include it in the signature. Update executor verification
+before enabling callbacks. Store the ID separately when serializing an
+envelope. It is a public correlation value carried only in the header.
+Ordinary HTTP
+acknowledgments require no executor signing key.
+
+Keep one durable record per delivery key. The approved bytes, digest and
+delivery key stay fixed. A transport retry keeps the execution ID, including
+after a restart. Deduplicate that attempt and replay its stored result.
+A new ID permits another execution only if the previous attempt durably
+ended in `soft_fail`. Remember previous IDs to reject delayed duplicates.
+Never repeat an already committed effect. An upstream timeout or missing
+acknowledgment is insufficient evidence to report `soft_fail`. Reconcile
+uncertain operations first.
+
+AwaitOK atomically records the soft failure and schedules redelivery with
+the action's exponential backoff and remaining `max_attempts`. The first
+soft failure starts the unresolved retention clock if necessary. A new
+round gets a new ID. Exhaustion stops automatic retries. If the required
+attachment records are gone, delivery becomes `unknown`. A missing callback
+alone never schedules redelivery.
+
+```mermaid
+sequenceDiagram
+    participant A as AwaitOK
+    participant E as Executor
+    A->>E: POST key K, execution A
+    E-->>A: 201
+    E->>A: Signed soft_fail for A
+    A-->>E: 201
+    Note over A: Wait for backoff
+    A->>E: POST key K, execution B
+    Note over A,E: HTTP response lost
+    A->>E: Retry key K, execution B
+    E-->>A: 200 from durable receipt
+    E->>A: Signed succeeded for B
+    A-->>E: 201
+```

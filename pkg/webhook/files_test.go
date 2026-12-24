@@ -36,6 +36,34 @@ func TestFileAccessSignatures(t *testing.T) {
 				}
 				return r
 			}
+			execution := "ake_" + strings.Repeat("x", 43)
+			for _, tamper := range []bool{false, true} {
+				r, err := s.NewExecutionRequest(t.Context(), target, key, data, now, grant, execution)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tamper {
+					r.Header.Set("AwaitOK-Execution-ID", "ake_"+strings.Repeat("y", 43))
+				}
+				event, _, err := v.Verify(r)
+				if tamper && err == nil || !tamper && (err != nil || event.ExecutionID != execution || event.Access != grant) {
+					t.Fatal("execution id binding", err)
+				}
+			}
+			result := webhook.ResultAccess{Token: "akr_" + strings.Repeat("b", 43), Expires: now.Unix() + 60}
+			for _, header := range []string{"", "AwaitOK-Result-Token", "AwaitOK-Result-Expires"} {
+				r, err := s.NewDeliveryRequest(t.Context(), target, key, data, now, grant, execution, result)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if header != "" {
+					r.Header.Del(header)
+				}
+				e, _, err := v.Verify(r)
+				if header == "" && (err != nil || e.ResultAccess != result || e.Access != grant) || header != "" && err == nil {
+					t.Fatal("result grant signature", header, err)
+				}
+			}
 			verified, _, err := v.Verify(request())
 			if err != nil || verified.Access != grant {
 				t.Fatal("grant verification", err)
