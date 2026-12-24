@@ -97,13 +97,79 @@ upper bound. Remove retired keys after the overlap. Keep the approved
 signature profile unchanged. Changing pinned executor credentials for
 downloads or result reports changes the Connection binding.
 
-## Signed execution results
+## Execution results
 
 A 200 or 201 acknowledges durable receipt. An executor may later report
 one outcome per execution. Configure a separate top-level listener, for example
 `"result_listen": "127.0.0.1:8084"`. Forward only the result path from a
 dedicated HTTPS origin and preserve its Host header. Use a private container
 network and a reachable bind address if the proxy is in another container.
+
+Set `executor_auth.mode` explicitly on every Connection with a `result_url`.
+It also controls file download authentication for that Connection. The
+outbound action is always signed by AwaitOK. The executor chooses neither
+the authentication mode nor the result endpoint at runtime.
+
+| Connection mode | What the executor sends back |
+| --- | --- |
+| `bearer` | A short-lived token issued by AwaitOK and the execution ID |
+| `signature` | A signed HTTP request using the locally pinned executor key |
+
+Set top-level `"require_signed_results": true` to reject bearer result
+configurations at startup. This policy allows Connections without result
+reporting. It does not force signing of file-only downloads. A signature
+route never falls back to bearer authentication. Changing mode or bearer
+lifetime changes the approval binding.
+
+### Bearer execution results
+
+Merge these settings into Connection `personal` for a keyless executor.
+
+```json
+{
+  "result_url": "https://results.example.org/v1/results/personal",
+  "executor_auth": {"mode": "bearer"},
+  "result_token_ttl_seconds": 3600
+}
+```
+
+Use HTTPS for both endpoints. Only a loopback IP may receive the original
+webhook over HTTP during development. AwaitOK signs two additional headers
+after `"awaitok-execution-id"` in order, `"awaitok-result-token"` and
+`"awaitok-result-expires"`. The token starts with `akr_` and contains 32
+random bytes encoded as unpadded Base64url. Expiry is in Unix seconds.
+The TTL defaults to 3600 seconds and accepts 1 through 86400 seconds.
+
+After verifying the webhook, keep `Envelope.ExecutionID` and
+`Envelope.ResultAccess` in protected job storage. These fields are omitted
+from JSON serialization. Never log the token. Send the callback only to
+the trusted, locally configured URL and disable redirects.
+
+```go
+req, err := original.NewBearerResultRequest(ctx, resultURL, "succeeded", time.Now())
+```
+
+```http
+POST /v1/results/personal HTTP/1.1
+Host: results.example.org
+Authorization: Bearer akr_<token>
+AwaitOK-Execution-ID: ake_<execution>
+Content-Type: application/json
+
+{"outcome":"succeeded"}
+```
+
+A token authorizes one execution outcome, including a request for a soft
+retry. Anyone possessing it and the matching execution ID can report that
+outcome. Use signature mode when the executor must prove its identity.
+AwaitOK stores only the token hash and resolves the action and revision
+from the execution record. File tokens cannot authorize callbacks.
+Each transport attempt issues a fresh token. Previous grants for the same
+execution remain usable until expiry or payload purge. A soft retry gets
+a new execution ID. An expired token returns 401. There is no refresh
+endpoint or automatic redelivery on expiry. Allow for queue and retry time.
+
+### Signed execution results
 
 Merge the following settings into Connection `personal`. The executor holds
 the private key. Use a separate key from AwaitOK's delivery signer. Mount
@@ -148,7 +214,9 @@ key. The JSON envelope has type `awaitok.result.v1`, destination equal to
 the callback URL, the original action ID, revision, Connection ID and
 configuration digest, and a string outcome as payload. The body limit is 8192 bytes. No file token is sent.
 
-The first outcome for an execution ID returns 201. An identical outcome returns 200. A
+### Callback responses
+
+For either mode, the first outcome for an execution ID returns 201. An identical outcome returns 200. A
 conflicting outcome or a callback before delivery is recorded returns 409.
 Retry an early report with bounded backoff, then reconcile persistent
 conflicts. Invalid signatures return 401. Stale bindings, purged actions
@@ -169,12 +237,12 @@ If the latter is absent, no terminal report has been recorded.
 | `soft_fail` | Confirm that no effect occurred and request another attempt. |
 
 For Connections with `result_url`, AwaitOK sends a random 256-bit
-`AwaitOK-Execution-ID` (`ake_` followed by unpadded Base64url). Both POST
-directions include `"awaitok-execution-id"` as the last covered component
-of the HTTP signature, after any file headers. Update executor verification
+`AwaitOK-Execution-ID` (`ake_` followed by unpadded Base64url). The webhook signature covers
+`"awaitok-execution-id"` after any file headers. Both callback modes return
+this ID. Signed callbacks include it in the signature. Update executor verification
 before enabling callbacks. Store the ID separately when serializing an
 envelope. It is a public correlation value carried only in the header.
-The executor must sign each callback with its own key. Ordinary HTTP
+Ordinary HTTP
 acknowledgments require no executor signing key.
 
 Keep one durable record per delivery key. The approved bytes, digest and

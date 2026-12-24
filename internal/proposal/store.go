@@ -242,6 +242,12 @@ CREATE TABLE IF NOT EXISTS execution_rounds(
  outcome TEXT CHECK(outcome IN ('soft_fail','failed','succeeded'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS active_execution ON execution_rounds(action_id,revision) WHERE outcome IS NULL;
+CREATE TABLE IF NOT EXISTS result_grants(
+ token_hash TEXT PRIMARY KEY, execution_id TEXT NOT NULL REFERENCES execution_rounds(execution_id) ON DELETE CASCADE,
+ expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS result_grant_expiry ON result_grants(expires);
+CREATE INDEX IF NOT EXISTS result_grant_round ON result_grants(execution_id);
 CREATE TABLE IF NOT EXISTS execution_results(
  action_id TEXT PRIMARY KEY REFERENCES actions(id) ON DELETE CASCADE,
  revision INTEGER NOT NULL, outcome TEXT NOT NULL CHECK(outcome IN ('succeeded','failed'))

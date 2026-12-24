@@ -26,20 +26,21 @@ type Management struct {
 	Metrics bool
 }
 type Deployment struct {
-	ResultListen   string `json:"result_listen"`
-	Files          FileSettings
-	Management     Management
-	Retention      Retention
-	Notifications  map[string]Notification
-	Access         Access
-	Version        int
-	SigningKeyID   string `json:"signing_key_id"`
-	Ed25519KeyID   string `json:"ed25519_key_id"`
-	Ed25519KeyFile string `json:"ed25519_key_file"`
-	SigningKeyFile string `json:"signing_key_file"`
-	Roles          map[string][]Principal
-	Connections    map[string]Connection
-	Actions        []Action
+	RequireSignedResults bool   `json:"require_signed_results"`
+	ResultListen         string `json:"result_listen"`
+	Files                FileSettings
+	Management           Management
+	Retention            Retention
+	Notifications        map[string]Notification
+	Access               Access
+	Version              int
+	SigningKeyID         string `json:"signing_key_id"`
+	Ed25519KeyID         string `json:"ed25519_key_id"`
+	Ed25519KeyFile       string `json:"ed25519_key_file"`
+	SigningKeyFile       string `json:"signing_key_file"`
+	Roles                map[string][]Principal
+	Connections          map[string]Connection
+	Actions              []Action
 }
 
 type Principal struct{ Issuer, Subject string }

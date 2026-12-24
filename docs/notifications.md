@@ -94,7 +94,7 @@ for that route until the original scope is restored.
 | `delivery.delivered` | The executor acknowledged receipt. |
 | `delivery.exhausted`, `delivery.suspended`, `delivery.unknown` | Investigate the outcome before repeating any operation. |
 | `execution.soft_fail` | The executor reported no effect. Check the current delivery state for remaining retries. |
-| `execution.succeeded`, `execution.failed` | The executor submitted a [signed terminal result](webhook.md#signed-execution-results). |
+| `execution.succeeded`, `execution.failed` | The executor submitted an [authenticated terminal result](webhook.md#execution-results). |
 
 ```mermaid
 sequenceDiagram
@@ -120,7 +120,7 @@ Use only a locally known action ID and the original proposer's authenticated
 `get_action` response to decide whether to resume. Never follow a supplied
 review URL automatically. Recheck status after saving the mapping in case a
 fast notification arrived first, and reconcile outstanding runs on recovery
-if delivery retries were exhausted. Without signed result reporting the
+if delivery retries were exhausted. Without result reporting the
 last positive signal is receipt. Choose the desired completion point per
 executor. AwaitOK cannot restart an inactive model on its own.
 

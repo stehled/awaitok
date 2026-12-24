@@ -268,7 +268,16 @@ func (s *Store) send(ctx context.Context, client *http.Client, v detail, c catal
 			return 0, ""
 		}
 	}
-	req, err := signer.NewExecutionRequest(ctx, c.Destination, fmt.Sprintf("%s.%d", v.ID, v.Revision), v.Bytes, time.Now(), access, v.Envelope.ExecutionID)
+	var grant webhook.ResultAccess
+	now := time.Now()
+	if c.ResultURL != "" && c.ExecutorAuth.Mode == "bearer" {
+		grant = webhook.ResultAccess{Token: newToken("akr_"), Expires: now.Unix() + c.ResultTokenTTL}
+		_, err := s.db.ExecContext(ctx, "INSERT INTO result_grants(token_hash,execution_id,expires) VALUES(?,?,?)", digest([]byte(grant.Token)), v.Envelope.ExecutionID, grant.Expires)
+		if err != nil {
+			return 0, ""
+		}
+	}
+	req, err := signer.NewDeliveryRequest(ctx, c.Destination, fmt.Sprintf("%s.%d", v.ID, v.Revision), v.Bytes, now, access, v.Envelope.ExecutionID, grant)
 	if err != nil || c.Auth.Apply(req.Header) != nil {
 		return 0, ""
 	}

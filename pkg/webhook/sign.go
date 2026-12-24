@@ -30,16 +30,22 @@ func digest(body []byte) string {
 
 const fileComponents = `("@method" "@target-uri" "content-type" "content-digest" "idempotency-key" "awaitok-files-token" "awaitok-files-expires")`
 
+const resultTokenHeader = "AwaitOK-Result-Token"
+const resultExpiryHeader = "AwaitOK-Result-Expires"
+const resultComponents = ` "awaitok-result-token" "awaitok-result-expires")`
 const executionHeader = "AwaitOK-Execution-ID"
 const executionComponent = ` "awaitok-execution-id")`
 
-func signatureBase(target, hash, key, params string, access FileAccess, execution string) []byte {
+func signatureBase(target, hash, key, params string, access FileAccess, execution string, grant ResultAccess) []byte {
 	extra := ""
 	if access.Token != "" {
 		extra = fmt.Sprintf("\n\"awaitok-files-token\": %s\n\"awaitok-files-expires\": %d", access.Token, access.Expires)
 	}
 	if execution != "" {
 		extra += "\n\"awaitok-execution-id\": " + execution
+	}
+	if grant.Token != "" {
+		extra += fmt.Sprintf("\n\"awaitok-result-token\": %s\n\"awaitok-result-expires\": %d", grant.Token, grant.Expires)
 	}
 	return fmt.Appendf(nil, `"@method": POST
 "@target-uri": %s
@@ -102,6 +108,11 @@ func (s Signer) NewFileRequest(ctx context.Context, target, key string, body []b
 // NewExecutionRequest binds the logical execution ID independently of the
 // approved bytes. Transport retries reuse the ID and the delivery key.
 func (s Signer) NewExecutionRequest(ctx context.Context, target, key string, body []byte, now time.Time, access FileAccess, execution string) (*http.Request, error) {
+	return s.NewDeliveryRequest(ctx, target, key, body, now, access, execution, ResultAccess{})
+}
+
+// NewDeliveryRequest covers optional file and result grants in the signature.
+func (s Signer) NewDeliveryRequest(ctx context.Context, target, key string, body []byte, now time.Time, access FileAccess, execution string, grant ResultAccess) (*http.Request, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
@@ -125,11 +136,19 @@ func (s Signer) NewExecutionRequest(ctx context.Context, target, key string, bod
 		covered = strings.TrimSuffix(covered, ")") + executionComponent
 		req.Header.Set(executionHeader, execution)
 	}
+	if grant != (ResultAccess{}) {
+		if execution == "" || !grant.valid(now.Unix()) {
+			return nil, invalid
+		}
+		covered = strings.TrimSuffix(covered, ")") + resultComponents
+		req.Header.Set(resultTokenHeader, grant.Token)
+		req.Header.Set(resultExpiryHeader, fmt.Sprint(grant.Expires))
+	}
 	hash := digest(body)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Content-Digest", hash)
 	req.Header.Set("Idempotency-Key", key)
-	err = s.sign(req, covered, now, "", func(params string) []byte { return signatureBase(target, hash, key, params, access, execution) })
+	err = s.sign(req, covered, now, "", func(params string) []byte { return signatureBase(target, hash, key, params, access, execution, grant) })
 	if err != nil {
 		return nil, err
 	}

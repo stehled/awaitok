@@ -1,0 +1,137 @@
+package proposal
+
+import (
+	"awaitok/internal/catalog"
+	"awaitok/pkg/webhook"
+	"crypto/ed25519"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBearerResult(t *testing.T) {
+	d, err := catalog.Load("../../examples/config/accounts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := reviewFixture(t)
+	if err = s.ConfigureRetention(d); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	pub, sk, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := webhook.Signer{Profile: webhook.Ed25519, Ed25519KeyID: "demo", Ed25519Key: sk}
+	delivered := make(chan webhook.Envelope, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		verifier := webhook.Verifier{Profile: webhook.Ed25519, TargetURI: "http://" + r.Host + "/job", Ed25519Keys: map[string]ed25519.PublicKey{"demo": pub}}
+		got, _, err := verifier.Verify(r)
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(401)
+			return
+		}
+		delivered <- got
+		w.WriteHeader(201)
+	}))
+	defer server.Close()
+	c := d.Connections["personal"]
+	c.SignatureProfile = webhook.Ed25519
+	c.Destination = server.URL + "/job"
+	c.ResultURL = "https://results.example.org/v1/results/personal"
+	c.ExecutorAuth.Mode = "bearer"
+	c.ResultTokenTTL = 3600
+	d.Connections["personal"] = c
+	other := c
+	other.ResultURL = "https://results.example.org/v1/results/team"
+	d.Connections["team"] = other
+	a := d.Actions[0]
+	a.Rules = []catalog.Rule{{ID: "ok", Role: "operator", Decision: "approve"}}
+	d.Actions[0] = a
+	owner := d.Roles["operator"][0]
+	st, err := s.propose(ctx, owner, []string{"operator"}, a, "personal", c, map[string]any{"title": "t", "content": "body"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Results(d)
+	deliver := func() webhook.Envelope {
+		t.Helper()
+		v, attempt, err := s.claim(ctx, d, actionsByType(d), "[]", "{}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, _ := s.send(ctx, server.Client(), v, c, signer, time.Second*3)
+		if code != 201 {
+			t.Fatal(code)
+		}
+		if err = s.finishAttempt(ctx, v, attempt, "delivered", 0, code); err != nil {
+			t.Fatal(err)
+		}
+		e := <-delivered
+		raw, err := json.Marshal(e)
+		if err != nil || !strings.HasPrefix(e.ResultAccess.Token, "akr_") || strings.Contains(string(raw), e.ResultAccess.Token) {
+			t.Fatal("missing or exposed result token")
+		}
+		return e
+	}
+	first := deliver()
+	send := func(e webhook.Envelope, outcome string, change func(*http.Request), expected int) {
+		t.Helper()
+		r, err := e.NewBearerResultRequest(ctx, c.ResultURL, outcome, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if change != nil {
+			change(r)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != expected {
+			t.Fatalf("got %d want %d", w.Code, expected)
+		}
+	}
+	send(first, "succeeded", func(r *http.Request) { r.Header.Del("Authorization") }, 401)
+	send(first, "succeeded", func(r *http.Request) { r.Header.Add("Authorization", r.Header.Get("Authorization")) }, 401)
+	send(first, "succeeded", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+newToken("akd_")) }, 401)
+	send(first, "succeeded", func(r *http.Request) { r.URL.Path = "/v1/results/team" }, 401)
+	send(first, "succeeded", func(r *http.Request) { r.Header.Set("AwaitOK-Execution-ID", newToken("ake_")) }, 401)
+	signed := c
+	signed.ExecutorAuth.Mode = "signature"
+	d.Connections["personal"] = signed
+	send(first, "succeeded", nil, 401)
+	d.Connections["personal"] = c
+	send(first, "soft_fail", nil, 201)
+	send(first, "soft_fail", nil, 200)
+	if _, err = s.db.Exec("UPDATE outbox SET next_attempt_at=0"); err != nil {
+		t.Fatal(err)
+	}
+	second := deliver()
+	if first.ExecutionID == second.ExecutionID || first.ResultAccess.Token == second.ResultAccess.Token {
+		t.Fatal("reused old grant")
+	}
+	send(first, "succeeded", nil, 409)
+	send(second, "succeeded", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+first.ResultAccess.Token) }, 401)
+	send(second, "succeeded", nil, 201)
+	send(second, "succeeded", nil, 200)
+	send(second, "hard_fail", nil, 409)
+	st, err = s.lookup(ctx, owner, st.ID)
+	if err != nil || st.ExecutionStatus != "succeeded" {
+		t.Fatal(st, err)
+	}
+	if _, err = s.db.Exec("UPDATE result_grants SET expires=0"); err != nil {
+		t.Fatal(err)
+	}
+	send(second, "succeeded", nil, 401)
+	if err = s.cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = s.db.QueryRow("SELECT count(*) FROM result_grants").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}

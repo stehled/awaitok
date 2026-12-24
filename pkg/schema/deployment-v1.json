@@ -122,6 +122,7 @@
         "upload"
       ]
     },
+    "require_signed_results": {"type":"boolean","default":false},
     "result_listen": {"type":"string","minLength":1},
     "management": {
       "type":"object","additionalProperties":false,
@@ -402,6 +403,13 @@
     "access"
   ],
   "additionalProperties": false,
+  "if": {"required":["require_signed_results"],"properties":{"require_signed_results":{"const":true}}},
+  "then": {
+    "properties":{"connections":{"additionalProperties":{
+      "if":{"required":["result_url"]},
+      "then":{"properties":{"executor_auth":{"properties":{"mode":{"const":"signature"}}}}}
+    }}}
+  },
   "$defs": {
     "days": {"type":"integer","minimum":1,"maximum":100000000000},
     "retention": {
@@ -450,6 +458,9 @@
     "connection": {
       "type": "object",
       "required": ["label", "destination", "auth", "grants"],
+      "dependentRequired": {"result_url":["executor_auth"],"result_token_ttl_seconds":["result_url"]},
+      "if":{"required":["result_token_ttl_seconds"]},
+      "then":{"properties":{"executor_auth":{"properties":{"mode":{"const":"bearer"}}}}},
       "additionalProperties": false,
       "properties": {
         "delivery": {
@@ -460,6 +471,7 @@
             "cooldown_seconds":{"type":"integer","minimum":1,"maximum":86400}
           }
         },
+        "result_token_ttl_seconds": {"type":"integer","minimum":1,"maximum":86400,"default":3600},
         "result_url": {"type":"string","format":"uri","pattern":"^https://"},
         "executor_auth": {"$ref": "#/$defs/executorAuth"},
         "files": {

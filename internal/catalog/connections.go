@@ -15,6 +15,7 @@ type DeliveryPolicy struct {
 	Cooldown int `json:"cooldown_seconds"`
 }
 type Connection struct {
+	ResultTokenTTL     int64 `json:"result_token_ttl_seconds"`
 	Delivery           DeliveryPolicy
 	ResultURL          string       `json:"result_url"`
 	ExecutorAuth       ExecutorAuth `json:"executor_auth,omitzero"`
@@ -39,9 +40,19 @@ func (d *Deployment) validateConnections() error {
 	for id, c := range d.Connections {
 		if c.ResultURL != "" {
 			u, err := url.Parse(c.ResultURL)
-			if err != nil || u.Hostname() == "" || u.User != nil || c.ResultURL != "https://"+u.Host+"/v1/results/"+id || d.ResultListen == "" || c.ExecutorAuth.Mode != "signature" {
+			if err != nil || u.Hostname() == "" || u.User != nil || c.ResultURL != "https://"+u.Host+"/v1/results/"+id || d.ResultListen == "" || (c.ExecutorAuth.Mode != "signature" && c.ExecutorAuth.Mode != "bearer") {
 				return fmt.Errorf("invalid result URL or executor authentication")
 			}
+		}
+		if c.ResultURL != "" && c.ExecutorAuth.Mode == "bearer" {
+			if d.RequireSignedResults {
+				return fmt.Errorf("connection %s: signed results required", id)
+			}
+			if c.ResultTokenTTL == 0 {
+				c.ResultTokenTTL = 3600
+			}
+		} else if c.ResultTokenTTL != 0 {
+			return fmt.Errorf("connection %s: result token TTL requires bearer results", id)
 		}
 		if c.Delivery.Parallel == 0 {
 			c.Delivery.Parallel = 1
@@ -57,6 +68,12 @@ func (d *Deployment) validateConnections() error {
 		target, err := url.Parse(c.Destination)
 		if err != nil || target.Hostname() == "" || target.User != nil || strings.ContainsAny(c.Destination, "?#") {
 			return fmt.Errorf("connection %s: invalid destination", id)
+		}
+		if c.ResultURL != "" && c.ExecutorAuth.Mode == "bearer" && target.Scheme != "https" {
+			addr, err := netip.ParseAddr(target.Hostname())
+			if err != nil || !addr.IsLoopback() {
+				return fmt.Errorf("connection %s: bearer results require HTTPS delivery", id)
+			}
 		}
 		if c.Auth.Mode == "api_key" && !webhook.SafeKeyHeader(c.Auth.Header) {
 			return fmt.Errorf("connection %s: unsafe API key header", id)

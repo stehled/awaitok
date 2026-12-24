@@ -127,5 +127,7 @@ only.
 ## Authenticate an executor downloading files
 
 Set [`executor_auth`](attachments.md#executor-signatures) on the Connection
-to require a signed GET or HEAD alongside the download token. The existing
-`auth` and `signature_profile` fields apply to the outbound webhook.
+to require a signed GET or HEAD alongside the download token. The same mode applies to
+[execution results](webhook.md#execution-results) when a Connection
+declares `result_url`. The existing `auth` and `signature_profile` fields
+apply to the outbound webhook.

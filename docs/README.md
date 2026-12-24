@@ -17,7 +17,7 @@ before letting the notes service write it to the shared account.
 | Run a container | [Compose](docker.md) | Build, bootstrap, validate and back up |
 | Use another identity provider | [JWT gateway](gateway.md) | Configure trusted assertions for each listener |
 | Check rules and import contracts | [Operator CLI](operator-cli.md) | Offline tests, optional HTTPS discovery and signed audit exports |
-| Tune delivery | [Webhook reliability](webhook.md#delivery-limits) | Concurrency, recovery probes, rotation and signed results |
+| Tune delivery | [Webhook reliability](webhook.md#delivery-limits) | Concurrency, recovery probes, rotation and authenticated results |
 | Write conditions | [Rule reference](rules.md) | Operators, type checks, missing fields and precedence |
 | Try a proposal offline | [Quickstart](../README.md#try-a-note-offline) | Inspect a policy decision without sending anything |
 | Receive my first signed POST | [Webhook lab](publishing-webhooks.md#run-a-local-receiver) | Five checks and one stored note |

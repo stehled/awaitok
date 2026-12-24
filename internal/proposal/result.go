@@ -2,9 +2,11 @@ package proposal
 
 import (
 	"awaitok/internal/catalog"
+	"awaitok/pkg/webhook"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"time"
 )
@@ -16,17 +18,45 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 	mux.HandleFunc("POST /v1/results/{connection}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("connection")
 		c := d.Connections[id]
-		if c.ResultURL == "" || c.ExecutorAuth.Mode != "signature" {
+		if c.ResultURL == "" {
 			http.NotFound(w, r)
 			return
 		}
-		verifier := c.ExecutorAuth.Verifier
-		verifier.TargetURI = c.ResultURL
 		r.Body = http.MaxBytesReader(w, r.Body, 8192)
-		result, _, err := verifier.Verify(r)
-		var outcome string
-		if err != nil || result.ExecutionID == "" || result.Type != "awaitok.result.v1" || result.ConnectionID != id || len(result.Files) != 0 || json.Unmarshal(result.Payload, &outcome) != nil || (outcome != "failed" && outcome != "succeeded" && outcome != "soft_fail" && outcome != "hard_fail") {
-			w.WriteHeader(401)
+		var result webhook.Envelope
+		var outcome, tokenHash string
+		actor := c.ExecutorAuth.Fingerprint
+		switch c.ExecutorAuth.Mode {
+		case "signature":
+			verifier := c.ExecutorAuth.Verifier
+			verifier.TargetURI = c.ResultURL
+			signed, _, err := verifier.Verify(r)
+			if err != nil || signed.ExecutionID == "" || signed.Type != "awaitok.result.v1" || signed.ConnectionID != id || len(signed.Files) != 0 || signed.ResultAccess.Token != "" || json.Unmarshal(signed.Payload, &outcome) != nil || !webhook.ValidOutcome(outcome) {
+				w.WriteHeader(401)
+				return
+			}
+			result = signed
+		case "bearer":
+			if d.RequireSignedResults {
+				w.WriteHeader(401)
+				return
+			}
+			tokenHash = bearer(r, "akr_")
+			if tokenHash == "" || len(r.Header.Values("AwaitOK-Execution-ID")) != 1 || r.URL.RequestURI() != "/v1/results/"+id || c.ResultURL != "https://"+r.Host+r.URL.RequestURI() || len(r.Header.Values("Signature"))+len(r.Header.Values("Signature-Input")) > 0 {
+				w.WriteHeader(401)
+				return
+			}
+			result.ExecutionID = r.Header.Get("AwaitOK-Execution-ID")
+			raw, err := io.ReadAll(r.Body)
+			var fields map[string]string
+			if err != nil || r.Header.Get("Content-Type") != "application/json" || catalog.CheckJSON(raw) != nil || json.Unmarshal(raw, &fields) != nil || len(fields) != 1 || !webhook.ValidOutcome(fields["outcome"]) {
+				w.WriteHeader(400)
+				return
+			}
+			outcome = fields["outcome"]
+			actor = "bearer"
+		default:
+			http.NotFound(w, r)
 			return
 		}
 		ctx := r.Context()
@@ -36,8 +66,24 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 			return
 		}
 		defer func() { _ = tx.Rollback() }()
+		if tokenHash != "" {
+			// Resolve the approved action only from the scoped grant. A retry of
+			// the same execution may have multiple unexpired transport grants.
+			err = tx.QueryRowContext(ctx, `SELECT x.action_id,x.revision FROM result_grants g
+ JOIN execution_rounds x USING(execution_id) JOIN actions a ON a.id=x.action_id
+ WHERE g.token_hash=? AND g.execution_id=? AND g.expires>? AND a.connection_id=?`,
+				tokenHash, result.ExecutionID, time.Now().Unix(), id).Scan(&result.ActionID, &result.Revision)
+			if err == sql.ErrNoRows {
+				w.WriteHeader(401)
+				return
+			}
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+		}
 		v, err := loadDetail(ctx, tx, result.ActionID)
-		if err != nil || v.Status != "approved" || result.Revision != v.Revision || v.Envelope.ConnectionID != id || result.ConfigSHA256 != v.Envelope.ConfigSHA256 || !v.current(actions[v.Type], d) {
+		if err != nil || v.Status != "approved" || result.Revision != v.Revision || v.Envelope.ConnectionID != id || (tokenHash == "" && result.ConfigSHA256 != v.Envelope.ConfigSHA256) || !v.current(actions[v.Type], d) {
 			http.NotFound(w, r)
 			return
 		}
@@ -76,7 +122,7 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 			}
 		}
 		if err == nil {
-			_, err = tx.ExecContext(ctx, "INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,?,?,?,?)", v.ID, v.Revision, "execution_"+outcome, time.Now().UnixMilli(), "executor:"+id, c.ExecutorAuth.Fingerprint)
+			_, err = tx.ExecContext(ctx, "INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,?,?,?,?)", v.ID, v.Revision, "execution_"+outcome, time.Now().UnixMilli(), "executor:"+id, actor)
 		}
 		if err != nil || tx.Commit() != nil {
 			w.WriteHeader(503)

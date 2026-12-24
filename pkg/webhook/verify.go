@@ -35,6 +35,7 @@ type Verifier struct {
 }
 
 type Envelope struct {
+	ResultAccess      ResultAccess    `json:"-"`
 	ExecutionID       string          `json:"-"`
 	Files             []File          `json:"files,omitempty"`
 	Access            FileAccess      `json:"-"`
@@ -57,6 +58,8 @@ type Envelope struct {
 var executionID = regexp.MustCompile("^ake_[A-Za-z0-9_-]{43}$")
 var executionInput = regexp.MustCompile("^" + regexp.QuoteMeta(strings.TrimSuffix(components, ")")+executionComponent) + suffix)
 var fileExecutionInput = regexp.MustCompile("^" + regexp.QuoteMeta(strings.TrimSuffix(fileComponents, ")")+executionComponent) + suffix)
+var resultInput = regexp.MustCompile("^" + regexp.QuoteMeta(strings.TrimSuffix(components, ")")+strings.TrimSuffix(executionComponent, ")")+resultComponents) + suffix)
+var fileResultInput = regexp.MustCompile("^" + regexp.QuoteMeta(strings.TrimSuffix(fileComponents, ")")+strings.TrimSuffix(executionComponent, ")")+resultComponents) + suffix)
 var invalid = errors.New("invalid AwaitOK webhook")
 var input = regexp.MustCompile("^" + regexp.QuoteMeta(components) + suffix)
 var fileInput = regexp.MustCompile("^" + regexp.QuoteMeta(fileComponents) + suffix)
@@ -98,7 +101,16 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 	if len(r.Header.Values(executionHeader)) > 0 && !executionID.MatchString(execution) {
 		return Envelope{}, "", invalid
 	}
-	if !v.verifySignatures(r, key, hash, access, execution) {
+	var grant ResultAccess
+	if len(r.Header.Values(resultTokenHeader))+len(r.Header.Values(resultExpiryHeader)) > 0 {
+		grant.Token = field(r, resultTokenHeader)
+		raw := field(r, resultExpiryHeader)
+		grant.Expires, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || execution == "" || grant.Token == "" || fmt.Sprint(grant.Expires) != raw {
+			return Envelope{}, "", invalid
+		}
+	}
+	if !v.verifySignatures(r, key, hash, access, execution, grant) {
 		return Envelope{}, "", invalid
 	}
 
@@ -128,6 +140,7 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 	}
 	e.Access = access
 	e.ExecutionID = execution
+	e.ResultAccess = grant
 	if wire.External != nil && (json.Unmarshal(wire.External, &e.ExternalAccountID) != nil || strings.TrimSpace(e.ExternalAccountID) == "") {
 		return Envelope{}, "", invalid
 	}
@@ -142,7 +155,7 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 	return e, key, nil
 }
 
-func (v Verifier) verifySignatures(r *http.Request, key, hash string, access FileAccess, execution string) bool {
+func (v Verifier) verifySignatures(r *http.Request, key, hash string, access FileAccess, execution string, grant ResultAccess) bool {
 	ts := v.unixTime()
 	pattern := input
 	if access.Token != "" {
@@ -157,7 +170,18 @@ func (v Verifier) verifySignatures(r *http.Request, key, hash string, access Fil
 			pattern = fileExecutionInput
 		}
 	}
-	return v.verifyFields(r, pattern, ts, func(params string) []byte { return signatureBase(v.TargetURI, hash, key, params, access, execution) })
+	if grant.Token != "" {
+		if !grant.valid(ts) {
+			return false
+		}
+		pattern = resultInput
+		if access.Token != "" {
+			pattern = fileResultInput
+		}
+	}
+	return v.verifyFields(r, pattern, ts, func(params string) []byte {
+		return signatureBase(v.TargetURI, hash, key, params, access, execution, grant)
+	})
 }
 
 func (v Verifier) unixTime() int64 {
