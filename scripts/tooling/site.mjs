@@ -1,3 +1,6 @@
+// From the repository root, run npm ci --prefix scripts/tooling --ignore-scripts
+// then node scripts/tooling/site.mjs to rebuild dist/site. Preview with
+// python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/site
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -71,21 +74,84 @@ fs.cpSync("docs/assets", dir + "/assets", { recursive: true });
 fs.copyFileSync("scripts/tooling/node_modules/mermaid/dist/mermaid.min.js", dir + "/mermaid.min.js");
 fs.copyFileSync("scripts/tooling/node_modules/mermaid/LICENSE", dir + "/mermaid-LICENSE.txt");
 fs.copyFileSync("scripts/tooling/site.css", dir + "/site.css");
-const guides = [...docs.values()].filter(d => d.output);
+// Navigation order and short labels are independent of paths and Markdown titles.
+const groups = {
+  "Get started": {
+    "docs/README.md": "Documentation home",
+    "README.md": "What is AwaitOK?",
+    "docs/demo.md": "Try the demo",
+    "QUICKSTART.md": "Quick setup",
+    "docs/docker.md": "Docker and Compose",
+  },
+  "Configure approvals": {
+    "docs/configuration.md": "Actions and contracts",
+    "docs/connections.md": "Accounts and permissions",
+    "docs/rules.md": "Approval rules",
+    "docs/attachments.md": "File attachments",
+    "examples/README.md": "Configuration examples",
+  },
+  "Integrations": {
+    "docs/publishing-webhooks.md": "Set up a webhook",
+    "docs/writing-executors.md": "Build an executor",
+    "docs/executor-sdks.md": "Python and TypeScript SDKs",
+    "docs/webhook.md": "Webhook protocol",
+    "docs/notifications.md": "Notifications and Discord",
+  },
+  "Deployment and operations": {
+    "docs/production.md": "Production checklist",
+    "docs/gateway.md": "JWT gateway",
+    "docs/operations.md": "Operate AwaitOK",
+    "docs/backup.md": "Backup and recovery",
+    "docs/operator-cli.md": "Operator CLI",
+  },
+  "Reference": {
+    "docs/whitepaper.md": "Technical whitepaper",
+    "GLOSSARY.md": "Glossary",
+  },
+};
+const guides = new Set();
+for (const entries of Object.values(groups)) {
+  for (const [file, label] of Object.entries(entries)) {
+    const guide = docs.get(file);
+    if (!guide?.output || guides.has(guide)) throw Error("Invalid navigation entry " + file);
+    guide.label = label;
+    guides.add(guide);
+  }
+}
+for (const [file, doc] of docs) {
+  if (doc.output && !guides.has(doc)) throw Error("Choose a guide group for " + file);
+}
 for (const doc of guides) {
-  const nav = guides.map(g => `<a href="${g.output}" ${g === doc ? 'aria-current="page"' : ""}>${esc(g.title)}</a>`).join("");
+  const nav = Object.entries(groups).map(([name, entries]) => {
+    const links = Object.keys(entries).map(file => {
+      const guide = docs.get(file);
+      return `<a href="${guide.output}"${guide === doc ? ' aria-current="page"' : ""}>${esc(guide.label)}</a>`;
+    });
+    return `<details open class="group"><summary>${esc(name)}</summary>${links.join("")}</details>`;
+  }).join("");
   const toc = doc.sections.map(s => `<a href="#${s.id}">${esc(s.label)}</a>`).join("");
   const content = md.renderer.render(doc.tokens, md.options, {});
   fs.writeFileSync(dir + "/" + doc.output, `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(doc.title)} · AwaitOK</title><link rel="stylesheet" href="site.css">
+<title>${esc(doc.label)} · AwaitOK</title><link rel="stylesheet" href="site.css">
 <header><a href="index.html">AwaitOK <span>Documentation</span></a><a href="${base}">GitHub ↗</a></header>
-<div class="shell"><nav><details open><summary>Guides</summary>${nav}</details></nav>
+<div class="shell"><nav aria-label="Guides"><details open><summary>Guides</summary>${nav}</details></nav>
 <main>${content}</main><aside>${toc ? "<strong>On this page</strong>" + toc : ""}</aside></div>
 <script>const small=matchMedia("(max-width: 800px)");
-function layout(){document.querySelector("nav details").open=!small.matches}
+function layout(){
+  const nav=document.querySelector("nav");
+  nav.querySelector("details").open=!small.matches;
+  for(const group of nav.querySelectorAll(".group")){
+    group.open=!small.matches || !!group.querySelector("[aria-current]");
+  }
+  if(!small.matches){
+    const active=nav.querySelector("[aria-current]");
+    if(active.offsetTop+active.offsetHeight>nav.clientHeight)
+      nav.scrollTop=active.offsetTop-nav.clientHeight/2;
+  }
+}
 layout();small.addEventListener("change",layout);</script>
 ${content.includes('class="mermaid"') ? '<script src="mermaid.min.js"></script><script>mermaid.initialize({securityLevel:"strict",startOnLoad:true});</script>' : ""}
 </html>`);
 }
-console.log(guides.length, "pages,", links, "links,", json, "JSON blocks");
+console.log(guides.size, "pages,", links, "links,", json, "JSON blocks");

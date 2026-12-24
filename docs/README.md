@@ -10,7 +10,7 @@ before letting the notes service write it to the shared account.
 
 [Technical whitepaper](whitepaper.md) · [Example contract](../examples/config/note.create.json) · [All examples](../examples/README.md)
 
-[Executor SDKs](executor-sdks.md) · [Interactive configuration](operator-cli.md#generate-a-deployment-interactively) · [Playground](operator-cli.md#run-the-executor-playground) · [Build this site](documentation.md)
+[Executor SDKs](executor-sdks.md) · [Interactive configuration](operator-cli.md#generate-a-deployment-interactively) · [Playground](operator-cli.md#run-the-executor-playground)
 
 ## Pick a starting point
 
