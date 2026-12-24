@@ -96,8 +96,16 @@ algorithms and distinct IDs. Distribute new public keys first, switch files
 and IDs, restart and retain old trust until outstanding signatures expire.
 Never reuse the published test identities.
 
-Run as an unprivileged user. From the prepared data directory run
-`awaitok validate` then `awaitok serve`. The latter immediately starts
+Run as an unprivileged user. For separate configuration and data directories,
+use the same deployment file for validation and startup.
+
+```sh
+export AWAITOK_DATA_DIR=/install/data
+awaitok validate /install/config/deployment.json
+awaitok serve /install/config/deployment.json
+```
+
+The server immediately starts
 delivery, retention and notification workers. Restart to apply configuration
 changes. Send SIGTERM or interrupt to stop. Allow time for worker cancellation,
 a ten-second HTTP drain and database close before forcing termination.
@@ -132,7 +140,7 @@ Set retention globally or per action. Defaults keep payloads for 30 days
 after acknowledgment, rejection or expiry, audit for 365 days per event
 and request deduplication for 365 days after completion. An expired request
 ID can create new work. Unresolved deliveries lose bodies and retry rights
-90 days after first exhaustion or suspension by default. For revisions
+90 days from the first exhaustion, suspension or `soft_fail` by default. For revisions
 requiring [attachments](attachments.md#storage-and-retention), file cleanup
 ends retries earlier, after seven days by default. Rejection and expiry
 revoke access immediately and queue removal of the files after commit.

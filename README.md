@@ -2,7 +2,7 @@
 
 **One versioned action contract, from MCP proposal to webhook execution.**
 
-Define each action in a JSON Schema contract. AwaitOK exposes that schema to the agent over MCP and validates both the proposal and any edits made during review. A person approves the exact payload and execution account. AwaitOK then sends the approved revision and contract hash to your executor in a signed webhook. The agent can go offline as soon as it submits the proposal.
+Define each action in a JSON Schema contract. AwaitOK exposes that schema to the agent over MCP and validates both the proposal and any edits made during review. Manual review is the default. A reviewer approves the exact payload and execution account unless a configured rule decides the proposal. AwaitOK then sends the approved revision and contract hash to your executor in a signed webhook. The agent can go offline as soon as it submits the proposal. Executors can [report the outcome](docs/webhook.md#execution-results) after accepting delivery.
 
 [Example contract](examples/config/note.create.json) · [Attachments](docs/attachments.md) · [Executor protocol](docs/webhook.md) · [MIT license](LICENSE)
 
@@ -92,6 +92,7 @@ review and MCP, check restart and retry behavior, and count durable notes.
 - [Set up Access, Tunnel, keys and storage](docs/operations.md)
 - [Configure contracts, rules and reviews](docs/configuration.md)
 - [Grant personal and shared Connections](docs/connections.md)
+- [Test rules, import contracts and verify audit exports](docs/operator-cli.md)
 - [Implement an executor](docs/writing-executors.md) with the [Go verifier](pkg/webhook)
   or [signed webhook protocol](docs/webhook.md)
 - [Configure optional notifications](docs/notifications.md)

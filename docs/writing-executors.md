@@ -32,8 +32,27 @@ For Ed25519 supply Ed25519Keys keyed by ID and set Profile to webhook.Ed25519. H
 
 1. Look up the verified deployment and Connection ID in a trusted mapping. Require one authorized account, a permitted type, a known contract hash and a valid payload. Compare any external account ID exactly. Never route by display label, proposer or payload.
 2. Enforce the configured authentication mode in addition to signatures. If configured, validate the bearer or API key against the same account. Reject missing, wrong-account and ambiguous credentials. Keep secrets out of logs.
-3. In one transaction insert the returned key scoped to the deployment, Envelope.ContentDigest, account and local effect or durable job. Enforce uniqueness under concurrency. Commit before returning 201. For a duplicate compare the stored digest and account, returning 200 for a match or 409 for conflicting content. Verify every attempt before looking up duplicates.
+3. In one transaction insert the returned key scoped to the deployment, Envelope.ContentDigest, account and local effect or durable job. Enforce uniqueness under concurrency. Commit before returning 201. For a duplicate without result reporting compare the stored digest and account, returning 200 for a match or 409 for conflicting content. Verify every attempt before looking up duplicates.
 4. Keep records through all retries and potential manual recovery. For external effects propagate a downstream idempotency key or reconcile uncertain outcomes before repeating them. HTTP success alone cannot establish one effect.
+
+## Deduplicate when reporting execution results
+
+For a Connection with [execution results](webhook.md#execution-results),
+require the verified execution ID and the configured callback credentials.
+Pin the result URL locally. The note receiver above only demonstrates delivery.
+Store execution IDs under the deployment and delivery key in step 3.
+Check the digest and account before handling any duplicate.
+
+| Incoming delivery | Executor transaction |
+| --- | --- |
+| Same key, different digest or account | Reject with 409. Keep the original record. |
+| Same key and execution ID | Return 200 for a durable job. Save refreshed grants securely if still needed. Replay a stored outcome if its callback was lost. |
+| Same key, unseen ID after a recorded `soft_fail` | Create one new job only if the previous execution provably had no effect. Retain all earlier IDs to recognize delayed requests. |
+| Same key, unseen ID while work is pending, uncertain or terminal | Stop and reconcile. Never repeat a committed effect. |
+
+For example, a lost HTTP 201 can cause the same job to arrive twice.
+A timeout talking to a downstream service leaves its effect uncertain.
+Reporting `soft_fail` in that case could cause a duplicate operation.
 
 ## Check compatibility offline
 

@@ -1,8 +1,10 @@
 # Publish a webhook for AwaitOK
 
 Choose the endpoint by what the receiver should do. **Only the executor
-receives the approved payload.** Both calls originate in AwaitOK. You do
-not need to open a third inbound port on the AwaitOK server.
+receives the approved payload.** Both calls originate in AwaitOK. Only deployments
+using [files](attachments.md) or [execution results](webhook.md#execution-results)
+need the corresponding [additional routes](production.md#optional-executor-routes).
+A notification cannot approve an action or report its execution outcome.
 
 | Goal | Configure | Receiver checks | Success |
 | --- | --- | --- | --- |

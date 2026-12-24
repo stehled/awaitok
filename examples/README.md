@@ -8,6 +8,10 @@ It defines the operation, its version and the JSON Schema for the payload.
 | [note.create.json](config/note.create.json) | The publisher defines the action and payload fields. |
 | [files.json](config/files.json) and [note.files.json](config/note.files.json) | A [file-enabled deployment](../docs/attachments.md) and its pinned contract. |
 | [accounts.json](config/accounts.json) | The operator pins the contract and configures accounts, roles and delivery. |
+| [results.json](config/results.json) | A signed outgoing webhook with [bearer result callbacks](../docs/webhook.md#bearer-execution-results) and per-destination delivery limits. |
+| [executor-auth.json](config/executor-auth.json) | A Connection's `executor_auth` fragment for signature mode. Supply the executor public key. |
+| [awaitok.json](publisher/.well-known/awaitok.json) | A [provider manifest](../docs/operator-cli.md#import-a-provider-contract) pointing to a versioned contract. |
+| [manual.json](rules/manual.json) | An offline test for the default manual decision. |
 | [note.json](local/note.json) | The agent supplies this example payload inside the MCP tool arguments. |
 | [Local executor](local/executor/executor.go) | The receiver verifies the signed request and deduplicates delivery. |
 
@@ -15,6 +19,9 @@ Run these commands from the repository root with AwaitOK on PATH.
 
 ```sh
 awaitok validate examples/config/accounts.json
+awaitok validate examples/config/results.json
+awaitok validate examples/config/files.json
+awaitok test-rules --config examples/config/accounts.json examples/rules
 awaitok evaluate --config examples/config/accounts.json --type note.create --role operator --payload examples/local/note.json
 ```
 

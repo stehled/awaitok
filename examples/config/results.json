@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "signing_key_file": "/run/secrets/awaitok-ml-dsa-44",
+  "roles": {
+    "operator": [
+      {
+        "issuer": "https://your-team.cloudflareaccess.com",
+        "subject": "demo"
+      }
+    ],
+    "reviewer": [
+      {
+        "issuer": "https://your-team.cloudflareaccess.com",
+        "subject": "manager-demo"
+      }
+    ]
+  },
+  "access": {
+    "issuer": "https://your-team.cloudflareaccess.com",
+    "keys": {},
+    "mcp": {
+      "host": "mcp.example.org",
+      "listen": "127.0.0.1:8080",
+      "audience": "replace-mcp-aud"
+    },
+    "ui": {
+      "host": "ui.example.org",
+      "listen": "127.0.0.1:8081",
+      "audience": "replace-ui-aud"
+    }
+  },
+  "connections": {
+    "personal": {
+      "label": "Personal notes",
+      "destination": "https://notes.example.org/hooks/notes",
+      "external_account_id": "acct-personal",
+      "auth": {
+        "mode": "signature"
+      },
+      "grants": {
+        "use": [
+          "operator"
+        ],
+        "approve": [
+          "operator"
+        ],
+        "history": [
+          "operator"
+        ],
+        "retry": [
+          "operator"
+        ]
+      },
+      "result_url": "https://results.example.org/v1/results/personal",
+      "executor_auth": {
+        "mode": "bearer"
+      },
+      "result_token_ttl_seconds": 3600,
+      "delivery": {
+        "max_in_flight": 2,
+        "failure_threshold": 5,
+        "cooldown_seconds": 30
+      }
+    }
+  },
+  "actions": [
+    {
+      "type": "note.create",
+      "contract": "note.create.json",
+      "sha256": "e157be539d8c1abb5c9efbb7445967813a151a705c2d4fd460a37c4d313f2f77",
+      "connections": [
+        "personal"
+      ],
+      "grants": {
+        "propose": [
+          "operator"
+        ],
+        "approve": [
+          "operator",
+          "reviewer"
+        ],
+        "history": [
+          "operator",
+          "reviewer"
+        ],
+        "retry": [
+          "operator"
+        ]
+      },
+      "edit_paths": [
+        "/title",
+        "/content"
+      ],
+      "approval_ttl_seconds": 3600,
+      "max_attempts": 3,
+      "initial_backoff_seconds": 2,
+      "max_backoff_seconds": 60,
+      "timeout_seconds": 10,
+      "rules": []
+    }
+  ],
+  "result_listen": "127.0.0.1:8084"
+}

@@ -51,3 +51,15 @@ A named authorization to use one **Execution account** for one or more **Action 
 
 **Execution account**:
 The account under which an **Executor** performs an approved **Action**. It may belong to a person or organization distinct from the **Proposer** and **Approver**.
+
+**Delivery key**
+
+The HTTP `Idempotency-Key` combines the action ID and revision with a dot. It stays fixed across all attempts to deliver that approved revision.
+
+**Execution ID**
+
+A value assigned by AwaitOK when a Connection uses result reporting. Transport retries keep it. A retry following a confirmed `soft_fail` receives a new ID under the same delivery key.
+
+**Execution result**
+
+An authenticated callback for one execution ID. The executor reports `succeeded`, `hard_fail` or `soft_fail`. Only `soft_fail` requests another attempt and requires certainty that no effect occurred.

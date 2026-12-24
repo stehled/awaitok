@@ -106,7 +106,7 @@ sequenceDiagram
     R->>R: Save mapping and pause run
     A->>E: Approved webhook
     E-->>A: 201
-    E->>A: Signed terminal result
+    E->>A: Authenticated terminal result
     A->>R: Notification with action_id and event
     R-->>A: 204 after durable enqueue
     R->>A: get_action with proposer credentials
@@ -153,8 +153,9 @@ generic receiver above, place both entries inside the same object.
 }
 ```
 
-In update mode the selected events create the first message. Later
-transitions update that message even when absent from the creation list.
+In update mode the selected events create the first message. Standard action and delivery transitions update that message even when
+absent from the creation list. Include `delivery.unknown`, `execution.soft_fail`, `execution.succeeded`
+and `execution.failed` explicitly in `events` for the updates you need.
 An immediately approved note does not trigger either creation event above.
 Choose append mode for separate posts on subscribed events.
 

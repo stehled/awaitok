@@ -42,7 +42,9 @@ deduplication records as well.
    configuration and secrets and run `awaitok validate`.
 2. Offline, run `sqlite3 -readonly awaitok.db 'PRAGMA integrity_check;'`
    and require `ok`. Compare outstanding and uncertain deliveries with
-   receiver receipts and durable deduplication records by action ID.
+   receiver receipts and durable deduplication records by action ID and
+   revision. For [result reporting](webhook.md#execution-results), also
+   reconcile execution IDs and recorded outcomes, including soft failures.
    A receiver may have accepted a job after the snapshot. Resolve any
    discrepancy with its operator before allowing retries. Keep workers
    stopped if an effect remains uncertain.
