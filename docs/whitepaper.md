@@ -2,7 +2,7 @@
 
 ## Human approval for AI agent actions
 
-Technical whitepaper · December 2026
+Technical whitepaper · December 2026 · [Implementation baseline](https://github.com/stehled/awaitok/commit/8df71a7ffa5f14bd3d2b804d4fad28280183d24299c57751946dab622c68186c)
 
 An agent drafts a note for a shared account. A reviewer corrects the text. The executor saves the corrected note, but the network drops its reply. Which text did the reviewer authorize? Which account received it? Can the service try again without creating a second note?
 
@@ -14,6 +14,8 @@ flowchart LR
   C[Reviewer] -->|Decide| B
   B -->|Signed POST| D[Executor]
   D -->|Effect| E[Account]
+  D -.->|Optional result| B
+  B -.->|Optional notification| F[Workflow runner]
 ```
 
 ### Scope and trust
@@ -36,7 +38,7 @@ A Connection binds a deployment-local account name to a destination, authenticat
 
 The executor publisher supplies a versioned action type, description and payload schema. The operator pins the SHA-256 digest of the exact contract file. A whitespace change requires a new pin. Startup checks the deployment and contract formats, hashes, grants, rule paths and supported schema features. An invalid configuration stops startup.
 
-AwaitOK uses a constrained [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) profile with closed objects, typed fields, local references and asserted formats. The compiler cannot fetch external schemas. The binary embeds schemas for deployment files, action contracts and notification events. Integration files remain local to the deployment.
+AwaitOK uses a constrained [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) profile with closed objects, typed fields, local references and asserted formats. The compiler cannot fetch external schemas. The binary embeds [five schemas](configuration.md#export-embedded-schemas) for deployments, contracts, notifications, rule tests and publisher manifests. Integration files remain local to the deployment.
 
 ### Complete action contract
 
@@ -84,7 +86,7 @@ For the sample contract, `tools/list` exposes `propose_note_create`. Its input w
 
 AwaitOK rechecks permissions on invocation. It rejects duplicate keys, unknown fields and incorrect types without conversion. For example, a numeric title fails string validation. The selected Connection determines the destination. The agent cannot substitute a webhook URL.
 
-A successful proposal returns an action ID and status. Pending work includes a link for a reviewer. The proposer can use `get_action` to read their own status without a mandatory polling loop. The link still requires an authorized browser session. Section 4 describes the available authentication methods and account permissions.
+A successful proposal returns an action ID and status. Pending work includes a link for a reviewer. The original proposer can read the current state with `get_action`. A [workflow runner](notifications.md#resume-an-agent-workflow) can save the action ID, disconnect and resume after an HTTP notification. AwaitOK does not implement MCP resource subscriptions. The link still requires an authorized browser session. Section 4 describes the available authentication methods and account permissions.
 
 See [configuration](https://github.com/stehled/awaitok/blob/main/docs/configuration.md), [the MCP handler](https://github.com/stehled/awaitok/blob/main/internal/proposal/http.go) and [the offline compiler](https://github.com/stehled/awaitok/blob/main/internal/catalog/schema.go).
 
@@ -140,6 +142,8 @@ An action with no applicable rule requires review. Conditions compare typed valu
 | 4 | An explicit approval rule matches | Approve |
 | Default | No applicable rule | Require review |
 
+A nonempty attachment manifest forces an automatic approval back to manual review. Rejections and blocked decisions still apply. The [offline rule tests](operator-cli.md#test-a-rule-set) use this same evaluator. They do not test account authorization or file ownership.
+
 Configuration order breaks ties. Automatic approval requires a role or identity and applies only at proposal time. A valid payload can still contain a false claim. A field such as priority cannot establish authority. Keep unrestricted email manual through deployment policy. The generic engine has no built-in classification of email actions.
 
 ### A revision changes the decision
@@ -181,6 +185,8 @@ Roles match the verified issuer and subject. Each operation requires both grants
 | Read completed history | history | history |
 | Inspect or resume delivery | retry | retry |
 
+Downloading an attachment also requires `read_files` on both the action and Connection. The caller needs review rights on the current pending or blocked revision, or history access. Upload reservations have a separate deployment grant.
+
 Self-approval requires a separate UI login. To require two people, keep proposer and reviewer memberships disjoint.
 
 See [Cloudflare setup](https://github.com/stehled/awaitok/blob/main/docs/operations.md), [JWT gateway setup](https://github.com/stehled/awaitok/blob/main/docs/gateway.md), [Connection grants](https://github.com/stehled/awaitok/blob/main/docs/connections.md) and [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.9).
@@ -215,7 +221,7 @@ AwaitOK computes SHA-256 over the exact envelope bytes and emits a [Content-Dige
 
 The default is the post-quantum signature algorithm [ML-DSA-44](https://csrc.nist.gov/pubs/fips/204/final). An executor can instead pin [Ed25519](https://www.rfc-editor.org/rfc/rfc8032.html) or require both in hybrid mode. Hybrid verification rejects a missing signature. An incoming request cannot select a weaker verifier profile.
 
-Only webhook signing uses ML-DSA here. TLS protects transport confidentiality. Operators must protect stored payloads, database backups and signing keys separately. Anyone controlling the signing key can forge a request. A valid signature alone cannot establish which person approved it or whether a rule did.
+The outbound webhook, signed file requests and signed result callbacks support ML-DSA-44, Ed25519 and hybrid verification. Optional publisher signatures and audit checkpoints use separate Ed25519 keys. TLS protects transport confidentiality. Operators must protect stored payloads, database backups and signing keys separately. Anyone controlling the signing key can forge a request. A valid signature alone cannot establish which person approved it or whether a rule did.
 
 See the [exact wire format and vectors](https://github.com/stehled/awaitok/blob/main/docs/webhook.md) and [signature implementation](https://github.com/stehled/awaitok/blob/main/pkg/webhook/sign.go).
 
@@ -223,7 +229,7 @@ See the [exact wire format and vectors](https://github.com/stehled/awaitok/blob/
 
 A SQLite transaction writes the approved state, audit event, approval hash and outbox row together. After commit, a worker can deliver the stored envelope even if the original HTTP request has ended or the process restarts.
 
-### Two independent retry keys
+### Proposal and delivery keys
 
 | Event | Key or check | Outcome |
 | --- | --- | --- |
@@ -243,9 +249,52 @@ Verify the expected method and URI, pinned key profile, time window, signatures,
 
 For a local database, commit the effect and receipt in one transaction. For a remote API, propagate the same key if supported and reconcile ambiguous outcomes. A crash between a remote write and recording a local receipt can otherwise duplicate an effect.
 
-Only HTTP 200 and 201 acknowledge delivery. Other outcomes retry with bounded exponential backoff and jitter, subject to attempt and retention limits. Acknowledgment records acceptance of responsibility. The downstream operation may still be pending. Exhaustion leaves the effect uncertain.
+Only HTTP 200 and 201 acknowledge delivery. Other outcomes retry with bounded exponential backoff and jitter, subject to attempt and retention limits. Acknowledgment records acceptance of responsibility. The downstream operation may still be pending. Exhaustion after lost responses leaves the effect uncertain.
 
 See [executor requirements](https://github.com/stehled/awaitok/blob/main/docs/writing-executors.md) and [the local receiver implementation](https://github.com/stehled/awaitok/blob/main/examples/local/executor/executor.go).
+
+### Execution results and safe retries
+
+A proposal can be approved, delivered and still fail at the executor. These fields answer different questions in the original proposer's `get_action` response.
+
+| Field | Example | Meaning |
+| --- | --- | --- |
+| `status` | `approved` | The revision was authorized. |
+| `delivery_status` | `delivered` | AwaitOK recorded HTTP 200 or 201. |
+| `execution_status` | `failed` | The executor reported a terminal failure. |
+
+An absent execution status means no terminal result has been recorded. The operator can enable [result reporting](webhook.md#execution-results) per Connection. AwaitOK then signs an additional `AwaitOK-Execution-ID` header. This identifier distinguishes a transport retry from permission to try the work again.
+
+```mermaid
+sequenceDiagram
+    participant A as AwaitOK
+    participant E as Executor
+    participant R as Workflow runner
+    A->>E: Delivery A.2, execution X
+    E-->>A: 201 accepted
+    E->>A: soft_fail for X, no effect
+    Note over A: Backoff within the remaining budget
+    A->>E: Delivery A.2, execution Y
+    Note over A,E: HTTP reply lost
+    A->>E: Same bytes, same A.2, same Y
+    E-->>A: 200 from durable receipt
+    E->>A: succeeded for Y
+    A->>R: Optional execution.succeeded notification
+    R->>A: get_action as the original proposer
+```
+
+Only report `soft_fail` after confirming no effect occurred. The worker keeps the same approved bytes and delivery key, consumes the remaining attempt budget and issues a new execution ID on the next attempt. An ambiguous timeout cannot establish that retrying an external effect is safe. The executor must reconcile it. A `hard_fail` or legacy `failed` ends execution. Missing reports alone never trigger another delivery.
+
+The result endpoint enforces the locally selected authentication mode.
+
+- **Bearer.** AwaitOK signs a separate token and expiry into the outbound headers. SQLite stores its hash. The token authorizes a result for one execution on the selected Connection. A file download token cannot report a result.
+- **Signature.** The executor signs its callback with its own key. The deployment can set `require_signed_results` to reject bearer reporting at startup. Connections without result reporting can still acknowledge receipt normally.
+
+An identical authenticated report is idempotent while its credentials and binding remain valid. A conflicting report returns HTTP 409. Workflow notifications are unsigned. The runner must authenticate to AwaitOK and check the current status before continuing.
+
+### Destination isolation
+
+Connections using the same exact URL share a concurrency limit, one request by default. Up to 32 deliveries can run across destinations. An optional [circuit breaker](webhook.md#delivery-limits) pauses new claims after repeated failures and admits one probe after cooldown. Restart resets the breaker. SQLite retains attempts, leases and scheduled retries.
 
 ## 7. Operating the trust boundary
 
@@ -253,12 +302,17 @@ Run a single process per SQLite database on storage with working file locks. Sep
 
 ### Production listener map
 
-| Default loopback listener | Accessible through | Responsibility |
+| Loopback port | Accessible through | Responsibility |
 | --- | --- | --- |
 | 8080 | MCP gateway | /mcp, with 308 from /mcp/ |
 | 8081 | Review gateway | Browser sessions and decisions |
 | 8082 | Private monitoring network | Health and optional metrics |
-| 8083 | Optional separate HTTPS origin | Bearer-authorized uploads and downloads |
+| 8083 | Optional Files origin | Uploads and downloads, optionally signed executor downloads |
+| 8084 (example) | Optional results origin | Authenticated POST to `/v1/results/{connection}` |
+
+The results listener has no default address. Set `result_listen` explicitly. The [production guide](production.md) covers proxy routing.
+
+On startup AwaitOK verifies the size and SHA-256 of every completed attachment. Missing or corrupt content stops startup. Budget startup time for the retained volume. A 256 MiB free-space reserve applies to uploads by default. The [storage guide](attachments.md#check-file-storage) describes the read-only inventory check, persistent deletion retries and Prometheus metrics.
 
 The server opens management after initialization. Liveness tests HTTP responsiveness. Readiness checks database access and fails during shutdown. Readiness does not test external delivery, key trust at an executor or the user's ability to log in. Keep unauthenticated probes and optional metrics off public routes.
 
@@ -274,7 +328,7 @@ The server opens management after initialization. Liveness tests HTTP responsive
 
 Notifications and executor requests have different semantics. An unsigned notification informs a subscriber of a transition and accepts any 2xx reply. It grants no authority to execute an action. Protect notification destinations and minimize the data disclosed to third parties.
 
-Audit rows support investigation within the configured retention period. A database administrator can modify them. Keep [signed checkpoints](operator-cli.md#signed-audit-exports) in independently protected storage. They cover events present at export time.
+Audit rows support investigation within the configured retention period. A database administrator can modify them. Keep [signed checkpoints](operator-cli.md#signed-audit-exports) in independently protected storage. Each exported JSON line links to its predecessor by SHA-256. The signed checkpoint binds the export time, event count and final hash. Offline verification checks the snapshot. Live verification also compares it with the beginning of the retained audit history, so expiry can cause a mismatch.
 
 See [production deployment](https://github.com/stehled/awaitok/blob/main/docs/production.md), [notifications](https://github.com/stehled/awaitok/blob/main/docs/notifications.md) and [recovery](https://github.com/stehled/awaitok/blob/main/docs/backup.md).
 
@@ -294,16 +348,7 @@ Accept: application/json
 {
   "manifest_version": 1,
   "contracts": [
-    {
-      "type": "note.create",
-      "version": 1,
-      "href": "/.well-known/awaitok/v1/note.create.json"
-    },
-    {
-      "type": "note.update",
-      "version": 2,
-      "href": "/.well-known/awaitok/v2/note.update.json"
-    }
+    {"type":"note.create","version":1,"href":"/.well-known/awaitok/v1/note.create.json"}
   ]
 }
 ```
@@ -318,9 +363,9 @@ The manifest and action versions are independent. Each type and version pair ide
 | Payload schemas, labels and descriptions | Editable fields, review deadlines, roles and rules |
 | Documentation of supported effects | Executor URL, account binding, credentials and verification keys |
 
-Adding note.update to the manifest grants no access. Approved requests go only to the executor in the local Connection.
+Adding another operation such as `note.update` to the manifest grants no access. Approved requests go only to the executor in the local Connection.
 
-The proposed names awaitok.json and awaitok are absent from the [IANA registry](https://www.iana.org/assignments/well-known-uris/). Publishing this convention as a standard would require registration under [RFC 8615](https://www.rfc-editor.org/rfc/rfc8615.html#section-3), including the contract path syntax.
+AwaitOK uses a project-specific discovery convention. See the [publisher example](../examples/publisher/.well-known/awaitok.json) and [manifest schema](../pkg/schema/manifest-v1.json).
 
 ## 9. From discovery to local approval
 
@@ -328,22 +373,20 @@ Resolve the manifest when preparing a deployment. The operator selects an exact 
 
 ### Example selection for an internal instance
 
-The record below illustrates the values used by the import CLI. The origin determines the manifest URL. The type and version select a single entry. The digest corresponds to the repository's [example note contract](https://github.com/stehled/awaitok/blob/main/examples/config/note.create.json), including its final newline. The current deployment.json schema does not accept this record.
+The origin determines the manifest URL. The type and version select a single entry. The digest corresponds to the repository’s [example note contract](https://github.com/stehled/awaitok/blob/main/examples/config/note.create.json), including its final newline. Replace the example origin with a trusted publisher serving these exact bytes.
 
-```json
-{
-  "origin": "https://notes.example.org",
-  "type": "note.create",
-  "version": 1,
-  "sha256": "e157be539d8c1abb5c9efbb7445967813a151a705c2d4fd460a37c4d313f2f77"
-}
+```sh
+awaitok contracts install --type note.create --version 1 \
+  --sha256 e157be539d8c1abb5c9efbb7445967813a151a705c2d4fd460a37c4d313f2f77 \
+  --dir note-v1 https://notes.example.org
+awaitok contracts verify note-v1
 ```
 
 ### How an import works
 
 1. Fetch `/.well-known/awaitok.json` from the approved HTTPS origin. Apply size and time limits to both downloads. Send no executor credentials and follow no redirects.
 2. Reject unknown manifest versions, duplicate type and version pairs or a missing selection. Resolve the selected href and require the same origin and the normalized path prefix `/.well-known/awaitok/`. Fetch only that contract.
-3. Check that the file declares the selected type and version. Validate the schema offline. For first use, review the bytes or verify a signature against a separately trusted key. For repeat imports, require the locally approved SHA-256 digest.
+3. Check that the file declares the selected type and version. Validate the schema offline. Every install requires an independently approved SHA-256 pin or a trusted Ed25519 public key. If both are provided, both checks must pass. Offline `verify` without a trusted pin or key checks only consistency with the local lockfile.
 4. Stage the verified file in a new directory alongside its lockfile. Validate the local configuration before activation. A failed import leaves the active deployment unchanged. MCP discovery, the review UI and delivery require no contact with the manifest host.
 
 ### Updates require a decision

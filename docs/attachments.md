@@ -199,7 +199,7 @@ The retention worker checks for expired files every 250 ms in bounded batches.
 | Uploaded and unattached | 1 hour after upload completion | `files.upload.unattached_ttl_seconds` |
 | Delivered action | 24 hours after HTTP 200 or 201 | `files.retention.delivered_seconds` |
 | Rejected or expired action | On rejection or the expiry sweep | Immediate |
-| Unresolved delivery | 7 days after the first suspension or exhaustion of retries | `files.retention.unresolved_seconds` |
+| Unresolved delivery | 7 days from the first suspension, retry exhaustion or `soft_fail` | `files.retention.unresolved_seconds` |
 
 For abandoned reservations and unused uploads, cleanup deletes the entire
 `uploads` row. This frees quota and releases the reservation
@@ -327,7 +327,7 @@ sequenceDiagram
 The signed JSON includes a top-level `files` array. Each entry contains
 `id`, `filename`, `content_type`, `size` and lowercase hex `sha256`. Payload
 fields refer to entries by ID. The body and idempotency key remain identical
-across retries. The request carries two additional headers. Insert these
+across retries. This example assumes no result reporting. Insert these
 lines after the idempotency key in the [signature base](webhook.md#signed-request)
 and extend each signature's covered components in exactly this order.
 
@@ -336,6 +336,10 @@ and extend each signature's covered components in exactly this order.
 "awaitok-files-expires": UNIX_SECONDS
 "@signature-params": ("@method" "@target-uri" "content-type" "content-digest" "idempotency-key" "awaitok-files-token" "awaitok-files-expires");created=C;expires=E;keyid="ID";alg="ALG"
 ```
+
+When [result reporting](webhook.md#signed-request) is enabled, append the
+execution ID and any bearer result fields after the file fields. Update
+`@signature-params` to cover the full list in the same order.
 
 The webhook signature authenticates AwaitOK to the executor. To require the
 executor to authenticate downloads too, enable [executor signatures](#executor-signatures).

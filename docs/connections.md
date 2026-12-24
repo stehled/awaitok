@@ -16,7 +16,11 @@ denies access. A user can hold more than one role.
 | Propose a note | propose | use |
 | Read an open proposal, edit or decide | approve | approve |
 | Read completed work | history | history |
+| Download a [review attachment](attachments.md) | read_files | read_files |
 | Inspect delivery status or resume a job | retry | retry |
+
+A download also requires approval access for a current pending or blocked
+revision or history access for a retained revision. Upload grants are separate.
 
 A manager can review shared notes without permission to submit them.
 An operator with retry alone can recover a delivery without reading the note.

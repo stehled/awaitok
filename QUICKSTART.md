@@ -69,7 +69,7 @@ See the [production guide](https://github.com/stehled/awaitok/blob/main/docs/pro
 ```sh
 docker compose run --rm awaitok validate /install/config/deployment.json
 docker compose restart awaitok
-docker compose exec -T awaitok /awaitok healthcheck
+docker compose exec -T awaitok /awaitok healthcheck /install/config/deployment.json
 ```
 
 Expect propose_note_create and a successful healthcheck. The MCP client URL

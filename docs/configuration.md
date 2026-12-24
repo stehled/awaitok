@@ -13,11 +13,15 @@ network reachability and provider configuration separately.
 awaitok schema deployment > deployment.schema.json
 awaitok schema contract > contract.schema.json
 awaitok schema notification > notification.schema.json
+awaitok schema manifest > manifest.schema.json
+awaitok schema rule-test > rule-test.schema.json
 ```
 
 Deployment covers access, roles, actions, Connections, rules and notification
 settings. Contract describes each integration file. Notification describes
-the outgoing event. Go callers can use [schema.Read](../pkg/schema/schema.go).
+the outgoing event. Manifest describes [provider discovery](operator-cli.md#import-a-provider-contract).
+Rule-test describes [offline policy cases](operator-cli.md#test-a-rule-set).
+Go callers can use [schema.Read](../pkg/schema/schema.go).
 Use the exported files for editor checks. Run validate for cross-file checks,
 contract hashes, field paths and role references. The integration's pinned
 inputSchema validates payloads. Runtime contracts, deployment and secrets
@@ -131,6 +135,14 @@ The command simulates policy only. A real request still requires permission
 to propose and to use the selected Connection. A caller controls the title
 and could put any content in a Demo note. Use this rule only in the sandbox.
 For general email sending leave rules empty and require manual approval.
+
+## Execution results
+
+To track completion after HTTP receipt, configure a result listener and
+[callback authentication](webhook.md#execution-results) on the Connection.
+See the [bearer example](../examples/config/results.json). A workflow can
+[subscribe to notification events](notifications.md#resume-an-agent-workflow)
+for terminal outcomes.
 
 ## Attachments
 

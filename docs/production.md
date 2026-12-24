@@ -23,6 +23,16 @@ storage and a backup location outside the container.
    delivery and the durable receipt. Health checks alone cannot verify login,
    authorization or the executor.
 
+## Optional executor routes
+
+Ordinary webhook delivery needs outbound access only. If enabled, route
+[uploads and downloads](attachments.md#configuration) to the Files API
+and `POST /v1/results/{connection}` to the configured
+[results listener](webhook.md#execution-results). Use separate HTTPS hosts,
+preserve Host and authentication headers, disable token logging and keep
+these endpoints separate from interactive login. Test a valid callback and
+a rejected request without credentials before enabling the Connection.
+
 ## Management
 
 Optional top-level settings in deployment.json default to

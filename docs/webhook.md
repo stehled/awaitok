@@ -4,9 +4,9 @@ An approval covers one immutable revision. AwaitOK sends its exact UTF-8 JSON by
 
 ## Signed request
 
-The template below applies to actions without attachments. A nonempty
-`files` manifest requires [two additional signed fields](attachments.md#signed-download-access).
-An executor without attachment support must reject such deliveries.
+The base template covers a delivery without files or result reporting.
+Check the expected features against the trusted Connection configuration.
+Reject deliveries that require unsupported features.
 
 The body is an object. Read [a complete example](../testdata/signatures/ed25519/vectors.json) by decoding the first case's `body` from standard base64. Preserve whitespace, escapes and member order until verification is complete.
 
@@ -19,6 +19,7 @@ The body is an object. Read [a complete example](../testdata/signatures/ed25519/
 | external_account_id | Optional nonblank account identifier. Compare exactly when present. |
 | destination | Exact configured target URI, without query or fragment |
 | signature_profile, auth_mode, auth_header | Selected profile and authentication settings. Header name applies to API keys. No credential values. |
+| files | Optional [attachment manifest](attachments.md#signed-download-access) for this revision. |
 | config_sha256 | Opaque fingerprint of the approved configuration |
 
 Use the [RFC 9530](https://www.rfc-editor.org/rfc/rfc9530) field value `sha-256=:BASE64:` for Content-Digest. BASE64 encodes the 32-byte SHA-256 of the entire body. Idempotency-Key concatenates action_id, a literal dot and revision in decimal without leading zeroes. Recompute both before accepting.
@@ -33,6 +34,24 @@ Use [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421.html) with the following e
 "idempotency-key": KEY
 "@signature-params": ("@method" "@target-uri" "content-type" "content-digest" "idempotency-key");created=C;expires=E;keyid="ID";alg="ALG"
 ```
+
+For each enabled feature append these fields after `idempotency-key` in
+the order shown. Use the same order in the covered component list for
+each signature. Keep `@signature-params` last in the signature base.
+
+| Condition | Additional components | Verified Go fields |
+| --- | --- | --- |
+| Nonempty file manifest | `awaitok-files-token`, `awaitok-files-expires` | `Envelope.Access` |
+| Connection with `result_url` | `awaitok-execution-id` | `Envelope.ExecutionID` |
+| Bearer result reporting | `awaitok-result-token`, `awaitok-result-expires` | `Envelope.ResultAccess` |
+
+For example, a webhook with files and bearer results uses this component list.
+
+```text
+("@method" "@target-uri" "content-type" "content-digest" "idempotency-key" "awaitok-files-token" "awaitok-files-expires" "awaitok-execution-id" "awaitok-result-token" "awaitok-result-expires")
+```
+
+These values travel in headers. Redact both tokens from proxy and application logs.
 
 C and E are integer Unix seconds. Require E = C + 60 and C ≤ current time < E independently for each signature. ID consists of 1–128 ASCII letters, digits, dots, underscores or hyphens. Pin ID, algorithm and raw public key out of band. Never fetch keys or negotiate from the message.
 
@@ -50,7 +69,7 @@ Check the request method, host, path and query against trusted settings. Use the
 
 ## Delivery
 
-Only 200 and 201 acknowledge responsibility. No response body is required. AwaitOK retries all other statuses and transport failures within its attempt and retention limits, without following redirects. Each retry signs the same bytes and key again under the approved profile. For example, if the receiver commits revision 2 and its 201 is lost, the retry carries the same UUID.2 and digest. Return 200 after finding the matching durable record. Exhaustion leaves the effect unknown.
+Only 200 and 201 acknowledge responsibility. No response body is required. AwaitOK retries all other statuses and transport failures within its attempt and retention limits, without following redirects. Each retry signs the same bytes and key again under the approved profile. For example, if the receiver commits revision 2 and its 201 is lost, the retry carries the same UUID.2 and digest. Return 200 after finding the matching durable record. After an unacknowledged delivery, reconcile the effect before repeating it. A confirmed [soft failure](#execution-results) explicitly indicates that no effect occurred.
 
 ## Delivery limits
 
@@ -123,7 +142,7 @@ lifetime changes the approval binding.
 
 ### Bearer execution results
 
-Merge these settings into Connection `personal` for a keyless executor.
+See the [complete deployment example](../examples/config/results.json) or merge these settings into Connection `personal` for a keyless executor.
 
 ```json
 {
@@ -242,8 +261,7 @@ For Connections with `result_url`, AwaitOK sends a random 256-bit
 this ID. Signed callbacks include it in the signature. Update executor verification
 before enabling callbacks. Store the ID separately when serializing an
 envelope. It is a public correlation value carried only in the header.
-Ordinary HTTP
-acknowledgments require no executor signing key.
+Ordinary HTTP acknowledgments require no executor signing key.
 
 Keep one durable record per delivery key. The approved bytes, digest and
 delivery key stay fixed. A transport retry keeps the execution ID, including

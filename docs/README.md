@@ -36,7 +36,8 @@ before letting the notes service write it to the shared account.
    that revision separately. Rejecting the proposal ends the flow.
 3. **Deliver.** Approval and the queued delivery are saved together. The
    worker signs the approved bytes. The executor verifies them and records
-   the note. Only 200 or 201 acknowledges delivery.
+   the note. Only 200 or 201 acknowledges delivery. The optional
+   [execution result](webhook.md#execution-results) reports what happened afterward.
 4. **Investigate.** History explains the decision. Delivery shows attempts.
    A timeout can mean the note was written but the reply was lost.
    Reconcile the outcome before submitting a fresh proposal.
