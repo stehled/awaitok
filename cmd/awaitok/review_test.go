@@ -66,6 +66,7 @@ func (s *service) page(t *testing.T, token, path string, form url.Values, from s
 
 func TestReviewDetail(t *testing.T) {
 	s := launch(t, func(dir string, d obj) {
+		d["aliases"] = obj{issuer: obj{"demo": "Eva & Co"}, "other": obj{"demo": "Wrong issuer"}}
 		file := filepath.Join(dir, "note.create.json")
 		data, err := os.ReadFile(file)
 		check(t, err)
@@ -83,6 +84,9 @@ func TestReviewDetail(t *testing.T) {
 	s.page(t, viewer, "/", nil, "", 403)
 	s.page(t, viewer, path, nil, "", 403)
 	inbox := s.page(t, user, "/", nil, "", 200)
+	if !strings.Contains(inbox, "Eva &amp; Co") || strings.Contains(inbox, "Wrong issuer") || !strings.Contains(inbox, "&lt;script&gt;") || strings.Contains(inbox, "<script>") {
+		t.Fatal("missing alias or unsafe preview", inbox)
+	}
 	_, rest, ok := strings.Cut(inbox, `rel="stylesheet" href="`)
 	if !ok {
 		t.Fatal("missing embedded stylesheet")
@@ -95,7 +99,7 @@ func TestReviewDetail(t *testing.T) {
 		t.Fatal("missing review link")
 	}
 	page := s.page(t, user, path, nil, "", 200)
-	for _, want := range []string{"viewport", s.target, "Note labels", "Tag name", "blue", "&lt;script&gt;", "<pre>"} {
+	for _, want := range []string{"Eva &amp; Co", "Subject · <bdi>demo</bdi>", "viewport", s.target, "Note labels", "Tag name", "blue", "&lt;script&gt;", "<pre>"} {
 		if !strings.Contains(page, want) || strings.Contains(page, "<script>") {
 			t.Fatalf("missing %q or unsafe payload: %s", want, page)
 		}
@@ -216,6 +220,10 @@ func TestReviewUntrustedSchemaAndEdits(t *testing.T) {
 	}
 	form.Set("edit:/content", hostile)
 	s.page(t, user, path+"/decision", form, origin, 303)
+	inbox := s.page(t, user, "/", nil, "", 200)
+	if !strings.Contains(inbox, " draft</bdi>") || strings.Contains(inbox, ">Hello</bdi>") || strings.Contains(inbox, "<img") {
+		t.Fatal("expected current escaped preview", inbox)
+	}
 	updated := s.page(t, user, path, nil, "", 200)
 	history := s.page(t, user, strings.Replace(path, "/actions/", "/history/", 1), nil, "", 200)
 	for index, html := range []string{page, failed, updated, history} {

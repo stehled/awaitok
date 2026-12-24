@@ -140,6 +140,19 @@
     "signing_key_id": {"type":"string","pattern":"^[a-zA-Z0-9._-]{1,128}$"},
     "ed25519_key_id": {"type":"string","pattern":"^[a-zA-Z0-9._-]{1,128}$"},
     "ed25519_key_file": {"$ref":"#/properties/signing_key_file"},
+    "aliases": {
+      "description": "Review display names by exact issuer and subject.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "\\S"
+        }
+      }
+    },
     "roles": {
       "type": "object",
       "minProperties": 1,

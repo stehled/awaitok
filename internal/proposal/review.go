@@ -37,11 +37,12 @@ type detail struct {
 }
 
 // Keep the raw envelope out of the template.
-func (v detail) page() webui.Action {
+func (v detail) page(d *catalog.Deployment) webui.Action {
 	return webui.Action{
 		Item: webui.Item(v.item), Files: v.Envelope.Files,
 		Hash:        v.Hash,
 		Proposer:    v.Proposer.Subject,
+		Alias:       d.Aliases[v.Proposer.Issuer][v.Proposer.Subject],
 		Issuer:      v.Proposer.Issuer,
 		BlockedRule: v.BlockedRule,
 		Account: webui.Account{
@@ -103,7 +104,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		s.renderList(w, r, pages, webui.InboxPage, allowed, d.Access.Demo)
+		s.renderList(w, r, pages, webui.InboxPage, allowed, d)
 	})
 	mux.HandleFunc("GET /actions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := verify(r)
@@ -128,7 +129,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		page := view.page()
+		page := view.page(d)
 		page.CanReadFiles = canRead(d, p, view.Type, view.Envelope.ConnectionID)
 		if view.Status != "pending" && view.Status != "blocked" {
 			page.BlockedRule = ""
@@ -211,7 +212,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 		case op == "edit":
 			fields, err := saveEdit(ctx, tx, p, view, a, roles, f)
 			if len(fields) > 0 {
-				page := view.page()
+				page := view.page(d)
 				page.CanReadFiles = canRead(d, p, view.Type, view.Envelope.ConnectionID)
 				page.CSRF = token(r, view)
 				if err := view.prepare(ctx, tx, a, &page); err != nil {
@@ -231,7 +232,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Redirect(w, r, "/actions/"+view.ID, http.StatusSeeOther)
 			return
 		case required && op == "confirm" && len(f) == 4:
-			page := view.page()
+			page := view.page(d)
 			page.CanReadFiles = canRead(d, p, view.Type, view.Envelope.ConnectionID)
 			page.Confirmation = rand.Text()
 			_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO confirmations(action_id,issuer,subject,hash,nonce_digest) VALUES(?,?,?,?,?)`, view.ID, p.Issuer, p.Subject, view.Hash, digest([]byte(page.Confirmation)))

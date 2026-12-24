@@ -147,3 +147,30 @@ revoke access immediately and queue removal of the files after commit.
 Action history remains available. A manual retry does not extend this window. Reconcile unknown effects before proposing
 again. Follow the [recovery drill](backup.md) before enabling restored
 workers. Backups have independent retention and may resurrect queued work.
+
+## Review inbox
+
+To display names in the inbox and action detail, add an optional top-level
+`aliases` object to `deployment.json` and restart AwaitOK. Use the exact
+issuer and subject from the expanded “Proposed by” section.
+
+```json
+{
+  "aliases": {
+    "https://your-team.cloudflareaccess.com": {
+      "3f1a0fca-36f7-4401-8c22-574847f8dd99": "Eva Nováková"
+    }
+  }
+}
+```
+
+Aliases only affect display. Permissions and audit records still use the
+original identity. Unmapped users appear under their subject.
+
+The inbox shows up to two nonempty string fields from the current revision,
+in priority order `to`, `subject`, `title`, `body`, `message`, `content`.
+Only top-level properties declared in the matching contract are eligible.
+Each preview collapses whitespace and shows up to 96 characters. Recipients
+and message text may therefore be visible when sharing the inbox screen.
+Open the detail to check full values before approving. Set `title` and
+`description` on schema properties to supply labels and help text.

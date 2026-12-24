@@ -83,8 +83,8 @@ if (inbox) {
     } catch {
       status.textContent = "Refresh paused";
     } finally {
-      setTimeout(check, 30000);
+      setTimeout(check, 10000);
     }
   }
-  setTimeout(check, 30000);
+  setTimeout(check, 10000);
 }

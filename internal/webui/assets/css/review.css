@@ -69,6 +69,16 @@ dl { margin: .9rem 0 0; }
 dt { color: var(--muted); font-size: .86rem; font-weight: 550; }
 dd { margin: .15rem 0 .85rem; white-space: pre-wrap; }
 dd:last-child { margin-bottom: var(--dock, 0px); }
+.payload dt { color: var(--ink); font-size: 1rem; font-weight: 650; }
+.payload dd:not(:has(details)) {
+  margin: .4rem 0 1.15rem;
+  padding: .7rem .9rem;
+  font-size: 1.125rem;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  unicode-bidi: plaintext;
+}
 dd dl { margin: 0; padding-left: .8rem; border-left: 2px solid var(--border); }
 .panel details, article details { border-top: 1px solid var(--border); margin-top: 1rem; }
 summary { color: var(--accent); min-height: 46px; }

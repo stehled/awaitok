@@ -9,7 +9,8 @@ import (
 
 type Entry struct {
 	Item
-	AccountID, Proposer, Issuer string
+	AccountID, Proposer, Issuer, Alias, Title string
+	Preview                                   []Field
 }
 
 type Account struct{ ConnectionLabel, ConnectionID, ExternalAccountID, Destination string }
@@ -23,7 +24,7 @@ type Action struct {
 	Account                               Account
 	Hash, BlockedRule, CSRF, Confirmation string
 	RequireConfirmation                   bool
-	Title, Proposer, Issuer               string
+	Title, Proposer, Issuer, Alias        string
 	Invalid, Editing                      bool
 	Errors                                []string
 	Fields                                Field

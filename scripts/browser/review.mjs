@@ -17,6 +17,20 @@ async function open(javaScriptEnabled = true) {
   return page;
 }
 
+async function checkInboxRefresh() {
+  const page = await open();
+  await page.clock.install();
+  await page.goto(origin);
+  const count = await page.locator(".entry").count();
+  const response = await page.request.post(origin + "/demo/sample", { headers: { Origin: origin } });
+  assert(response.ok());
+  const check = page.waitForRequest(request => request.method() === "HEAD");
+  await page.clock.fastForward(10000);
+  await check;
+  await page.locator(".entry").nth(count).locator(".preview").first().waitFor();
+  await page.close();
+}
+
 async function checkScreens(page) {
   for (const route of ["/", "/history", "/delivery"]) {
     await page.goto(origin + route);
@@ -88,6 +102,7 @@ async function checkFixtures(page) {
 try {
   const page = await open();
   await checkScreens(page);
+  await checkInboxRefresh();
   await checkFixtures(page);
   await review(page, true);
   await review(await open(false), false);
