@@ -140,7 +140,7 @@ func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT a.event,a.at,a.issuer,a.subject,a.revision,r.hash,r.envelope
  FROM audit a JOIN revisions r ON r.action_id=a.action_id AND r.revision=a.revision
- WHERE a.action_id=? ORDER BY a.id DESC`, v.ID)
+ WHERE a.action_id=? ORDER BY a.id`, v.ID)
 	if err != nil {
 		return err
 	}
@@ -162,7 +162,7 @@ func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 }
 
 func loadAttempts(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
-	if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT outcome FROM execution_results WHERE action_id=? AND revision=?),'')", v.ID, v.Revision).Scan(&v.Execution); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT outcome FROM execution_results WHERE action_id=?1 AND revision=?2),(SELECT 'overdue' FROM execution_rounds JOIN result_deadlines USING(execution_id) WHERE action_id=?1 AND revision=?2 AND alerted=1),'')", v.ID, v.Revision).Scan(&v.Execution); err != nil {
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT started,code FROM delivery_attempts WHERE action_id=? AND revision=? ORDER BY id DESC", v.ID, v.Revision)
@@ -182,7 +182,7 @@ func loadAttempts(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 		} else if code.Valid {
 			outcome = "No response"
 		}
-		v.Attempts = append(v.Attempts, webui.Attempt{Timestamp: time.UnixMilli(at).UTC().Format(time.RFC3339Nano), Outcome: outcome})
+		v.Attempts = append(v.Attempts, webui.Attempt{At: at, Timestamp: time.UnixMilli(at).UTC().Format(time.RFC3339Nano), Outcome: outcome})
 	}
 	return rows.Err()
 }

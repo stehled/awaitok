@@ -2,7 +2,7 @@
 {{template "layout.header" "Delivery"}}
 <main id="content">
   <h1>Delivery</h1>
-  <p class="lead">Track webhook attempts and acknowledgments.</p>
+  <p class="lead">Track delivery attempts and overdue execution results.</p>
   {{template "component.filters" .}}
   {{range .Items}}
     <a class="entry log" href="/delivery/{{.ID}}">

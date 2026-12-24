@@ -7,14 +7,15 @@
   {{if .Purged}}<p>Content unavailable (purged)</p>{{end}}
   {{if .Delivery}}
     <p>Delivery · {{.Delivery}}</p>
-    {{template "component.attempts" .}}
+    {{if .Execution}}<p class="{{if eq .Execution "overdue"}}warning{{end}}">Execution · {{.Execution}}</p>{{end}}
   {{end}}
-  <h2>Activity</h2>
+  <h2>Activity timeline</h2>
   <div class="timeline">
-  {{range .Events}}
+  {{range .Timeline}}
     <article>
       <h2>{{.Event}} · Revision {{.Revision}}</h2>
       <time>{{.Timestamp}}</time>
+      {{if not .Attempt}}
       <p>{{if .Issuer}}{{.Subject}} · {{.Issuer}}{{else if .Subject}}Rule · {{.Subject}}{{else}}System{{end}}</p>
       <details>
         <summary>Revision and fingerprints</summary>
@@ -33,6 +34,7 @@
  {{end}}
 {{if .Payload}}<pre>{{.Payload}}</pre>{{end}}
       </details>
+      {{end}}
     </article>
   {{end}}
   </div>

@@ -15,6 +15,7 @@ type DeliveryPolicy struct {
 	Cooldown int `json:"cooldown_seconds"`
 }
 type Connection struct {
+	ResultTimeout      int64 `json:"result_timeout_seconds,omitempty"`
 	ResultTokenTTL     int64 `json:"result_token_ttl_seconds"`
 	Delivery           DeliveryPolicy
 	ResultURL          string       `json:"result_url"`
@@ -53,6 +54,9 @@ func (d *Deployment) validateConnections() error {
 			}
 		} else if c.ResultTokenTTL != 0 {
 			return fmt.Errorf("connection %s: result token TTL requires bearer results", id)
+		}
+		if c.ResultTimeout > 0 && c.ExecutorAuth.Mode == "bearer" && c.ResultTimeout >= c.ResultTokenTTL {
+			return fmt.Errorf("connection %s: result timeout must precede token expiry", id)
 		}
 		if c.Delivery.Parallel == 0 {
 			c.Delivery.Parallel = 1

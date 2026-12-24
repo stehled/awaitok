@@ -8,7 +8,7 @@
     "event": {
       "enum": ["action.pending", "action.blocked", "action.approved", "action.rejected",
                "action.expired", "delivery.delivered", "delivery.exhausted", "delivery.suspended",
-               "delivery.unknown", "execution.succeeded", "execution.failed", "execution.soft_fail"]
+               "delivery.unknown", "execution.succeeded", "execution.failed", "execution.soft_fail","execution.overdue"]
     },
     "action_id": {"type": "string", "format": "uuid"},
     "type": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$", "maxLength": 120},
