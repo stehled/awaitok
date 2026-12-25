@@ -24,11 +24,17 @@ func TestOperationHistory(t *testing.T) {
 	id, hash := decideDelivery(t, s, "local", "reject")
 	s.page(t, s.token(t, "human", "approver", nil), "/actions/"+id, nil, "", 403)
 	path := "/history/" + id
-	for _, name := range []string{"responder", "typeOnly", "connectionOnly", "proposer", "approver", "viewer"} {
+	for _, name := range []string{"typeOnly", "connectionOnly", "proposer", "approver", "viewer"} {
 		user := s.token(t, "human", name, nil)
 		s.page(t, user, "/history", nil, "", 403)
 		s.page(t, user, path, nil, "", 403)
 	}
+	// A retry grant alone reveals nothing about an action without a delivery.
+	responder := s.token(t, "human", "responder", nil)
+	if list := s.page(t, responder, "/history", nil, "", 200); strings.Contains(list, id) || strings.Contains(list, "rejected") {
+		t.Fatal(list)
+	}
+	s.page(t, responder, path, nil, "", 403)
 	auditor := s.token(t, "human", "auditor", nil)
 	if !strings.Contains(s.page(t, auditor, "/history", nil, "", 200), path) {
 		t.Fatal("missing history link")
@@ -55,10 +61,13 @@ func TestOperationRetry(t *testing.T) {
 	s := launch(t, operationRoles)
 	id, hash := decideDelivery(t, s, "local", "approve")
 	expectDelivery(t, s, id, "exhausted")
-	path := "/delivery/" + id
+	path := "/history/" + id
 	user := s.token(t, "human", "responder", nil)
-	if !strings.Contains(s.page(t, user, "/delivery", nil, "", 200), path) {
-		t.Fatal("missing delivery link")
+	if !strings.Contains(s.page(t, user, "/history?status=approved&execution=exhausted", nil, "", 200), path) {
+		t.Fatal("missing failed delivery")
+	}
+	if strings.Contains(s.page(t, user, "/history?execution=delivered", nil, "", 200), path) {
+		t.Fatal("execution filter ignored")
 	}
 	page := s.page(t, user, path, nil, "", 200)
 	for _, secret := range []string{"Hello", hash, "demo", s.target} {
@@ -72,14 +81,15 @@ func TestOperationRetry(t *testing.T) {
 	form := retryForm(t, page)
 	for _, name := range []string{"auditor", "typeOnly", "connectionOnly", "proposer", "approver", "viewer"} {
 		denied := s.token(t, "human", name, nil)
-		s.page(t, denied, "/delivery", nil, "", 403)
-		s.page(t, denied, path, nil, "", 403)
+		if name != "auditor" {
+			s.page(t, denied, "/history", nil, "", 403)
+			s.page(t, denied, path, nil, "", 403)
+		}
 		s.page(t, denied, path+"/retry", form, origin, 403)
 	}
 	auditor := s.token(t, "human", "auditor", nil)
-	history := "/history/" + id
-	before := s.page(t, auditor, history, nil, "", 200)
-	if strings.Contains(before, "/retry") || strings.Contains(before, "resumed") {
+	before := s.page(t, auditor, path, nil, "", 200)
+	if strings.Contains(before, "/retry") || strings.Contains(before, "delivery retried") {
 		t.Fatal(before)
 	}
 	s.page(t, user, path+"/retry", form, "", 403)
@@ -88,8 +98,8 @@ func TestOperationRetry(t *testing.T) {
 	s.page(t, user, path+"/retry", form, origin, 303)
 	expectDelivery(t, s, id, "exhausted")
 	s.page(t, user, path+"/retry", form, origin, 403)
-	after := s.page(t, auditor, history, nil, "", 200)
-	if strings.Count(after, "resumed") != 1 || !strings.Contains(after, "responder") || strings.Count(after, "HTTP 404") != 2 {
+	after := s.page(t, auditor, path, nil, "", 200)
+	if strings.Count(after, "delivery retried") != 1 || !strings.Contains(after, "responder") || strings.Count(after, "HTTP 404") != 2 {
 		t.Fatal(after)
 	}
 }
@@ -113,10 +123,10 @@ func TestOperationTargetRecovery(t *testing.T) {
 	t.Cleanup(changed.Close)
 	s = restartReview(t, s, func(d obj) { d["connections"].(obj)["local"].(obj)["destination"] = changed.URL + "/notes" })
 	expectDelivery(t, s, id, "suspended")
-	path := "/delivery/" + id
+	path := "/history/" + id
 	user := s.token(t, "human", "demo", nil)
 	page := s.page(t, user, path, nil, "", 200)
-	if strings.Contains(page, "Resume delivery") || !strings.Contains(page, "fresh human approval") {
+	if strings.Contains(page, "Retry delivery") || !strings.Contains(page, "fresh human approval") {
 		t.Fatal(page)
 	}
 	s.page(t, user, path+"/retry", url.Values{"csrf": {"forged"}}, origin, 403)
@@ -142,13 +152,12 @@ func TestOperationPrivateConnection(t *testing.T) {
 	private, _ := decideDelivery(t, s, "private", "approve")
 	expectDelivery(t, s, private, "exhausted")
 	user := s.token(t, "human", "demo", nil)
-	for _, section := range []string{"/history", "/delivery"} {
-		list := s.page(t, user, section, nil, "", 200)
-		if !strings.Contains(list, local) || strings.Contains(list, private) {
-			t.Fatal(list)
-		}
-		s.page(t, user, section+"/"+private, nil, "", 403)
+	list := s.page(t, user, "/history", nil, "", 200)
+	if !strings.Contains(list, local) || strings.Contains(list, private) {
+		t.Fatal(list)
 	}
-	form := retryForm(t, s.page(t, user, "/delivery/"+local, nil, "", 200))
-	s.page(t, user, "/delivery/"+private+"/retry", form, origin, 403)
+	s.page(t, user, "/history/"+private, nil, "", 403)
+	s.page(t, user, "/delivery", nil, "", 404)
+	form := retryForm(t, s.page(t, user, "/history/"+local, nil, "", 200))
+	s.page(t, user, "/history/"+private+"/retry", form, origin, 403)
 }

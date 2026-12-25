@@ -7,12 +7,10 @@ import (
 )
 
 const (
-	InboxPage          = "page.inbox"
-	ActionPage         = "page.action"
-	HistoryPage        = "page.history"
-	HistoryDetailPage  = "page.history-detail"
-	DeliveriesPage     = "page.deliveries"
-	DeliveryDetailPage = "page.delivery-detail"
+	InboxPage         = "page.inbox"
+	ActionPage        = "page.action"
+	HistoryPage       = "page.history"
+	HistoryDetailPage = "page.history-detail"
 )
 
 type Renderer struct {

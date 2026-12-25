@@ -275,3 +275,27 @@ func TestTwoApproversOneDecision(t *testing.T) {
 		t.Fatal("expected a single effect and delivery")
 	}
 }
+
+func TestReviewFieldOrder(t *testing.T) {
+	s := launch(t, sharedReview)
+	path := proposeReview(t, s, `{"title":"First","content":"Second"}`)
+	titleFirst := func(want bool) {
+		t.Helper()
+		page := s.page(t, s.token(t, "human", "demo", nil), path+"?edit=1", nil, "", 200)
+		for _, marks := range [][2]string{{"<bdi>title</bdi>", "<bdi>content</bdi>"}, {`name="edit:/title"`, `name="edit:/content"`}} {
+			title, content := strings.Index(page, marks[0]), strings.Index(page, marks[1])
+			if title < 0 || content < 0 || (title < content) != want {
+				t.Fatal(title, content, page)
+			}
+		}
+	}
+	reorder := func(order ...string) func(obj) {
+		return func(d obj) { d["actions"].([]any)[0].(obj)["field_order"] = order }
+	}
+	s = restartReview(t, s, reorder("/title", "/content"))
+	titleFirst(true)
+	s = restartReview(t, s, reorder("/content", "/title"))
+	titleFirst(false)
+	// Reordering the display must not invalidate an open proposal.
+	expectReviewState(t, s, path, "pending")
+}

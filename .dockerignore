@@ -12,5 +12,6 @@
 !internal/webui/assets/css/*.css
 !internal/webui/assets/js/*.js
 !internal/webui/assets/*.svg
+!internal/webui/assets/*.png
 !pkg/schema/*-v1.json
 !examples/local/executor/executor.go

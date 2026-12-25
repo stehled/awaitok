@@ -57,6 +57,9 @@ example = dict(envelope={"connection_id": "local"}, result_token="fixture",
                execution_id="fixture", result_expires=4102444800)
 url = "https://results.example.org/v1/results/local"
 assert awaitok.bearer_result(example, url, "hard_fail")["allow_redirects"] is False
+assert awaitok.bearer_result(example, url, "succeeded")["json"] == {"outcome": "succeeded"}
+note = awaitok.bearer_result(example, url, "hard_fail", "é" * 2000)["json"]
+assert note == {"outcome": "hard_fail", "message": "é" * 1000}
 for bad in (url + "/other", url.replace("https:", "http:")):
     try:
         awaitok.bearer_result(example, bad, "succeeded")

@@ -145,6 +145,21 @@ func TestCLI(t *testing.T) {
 		write(t, path, encode(t, d))
 		run(t, dir, true, "propose_note_update", "validate")
 	})
+	t.Run("field order", func(t *testing.T) {
+		dir := t.TempDir()
+		run(t, dir, true, "", "init")
+		path := filepath.Join(dir, "deployment.json")
+		d, c := decode(t, read(t, path)), decode(t, read(t, filepath.Join(dir, "note.create.json")))
+		text := object{"type": "string"}
+		c["inputSchema"].(object)["properties"].(object)["rows"] = object{"type": "array", "items": object{"type": "array", "items": object{"type": "object", "properties": object{"name": text}, "additionalProperties": false}}}
+		raw := encode(t, c)
+		write(t, filepath.Join(dir, "note.create.json"), raw)
+		a := d["actions"].([]any)[0].(object)
+		a["sha256"] = fmt.Sprintf("%x", sha256.Sum256(raw))
+		a["field_order"] = []string{"/title", "/content", "/rows/*/*/name"}
+		write(t, path, encode(t, d))
+		run(t, dir, true, "", "validate")
+	})
 	t.Run("Connection validation", func(t *testing.T) {
 		dir := t.TempDir()
 		run(t, dir, true, "", "init")
@@ -192,6 +207,8 @@ func TestCLI(t *testing.T) {
 		}},
 		{"unbound role", "role", func(d, a, c object) { a["grants"].(object)["approve"] = []string{"unknown"} }},
 		{"unknown edit path", "edit", func(d, a, c object) { a["edit_paths"] = []string{"/missing"} }},
+		{"unknown field order path", "field order", func(d, a, c object) { a["field_order"] = []string{"/title", "/missing"} }},
+		{"field order wildcard outside an array", "field order", func(d, a, c object) { a["field_order"] = []string{"/title/*"} }},
 		{"deployment version", "version", func(d, a, c object) { d["version"] = 2 }},
 		{"contract version", "version", func(d, a, c object) { c["version"] = 0 }},
 		{"wrong action", "type", func(d, a, c object) { c["type"] = "note.update" }},

@@ -2,13 +2,13 @@
 {{template "layout.header" "History"}}
 <main id="content">
   <h1>History</h1>
-  <p class="lead">Open an action to inspect its revisions and decisions.</p>
+  <p class="lead">Follow each action from its decision through delivery to confirmed execution.</p>
   {{template "component.filters" .}}
   {{range .Items}}
     <a class="entry log" href="/history/{{.ID}}">
       <span class="tile">{{template "icon" "history"}}</span>
       <span class="identity"><strong>{{.Type}}</strong><span>{{.AccountID}} · Revision {{.Revision}}</span></span>
-      <span class="state" data-state="{{.Status}}">{{.Status}}</span>
+      <span class="states"><span class="state" data-state="{{.Status}}">{{.Status}}</span>{{if .Execution}} <span class="state" data-state="{{.Execution}}">{{.Execution}}</span>{{end}}</span>
       <small>{{.ID}}</small>
       {{template "icon" "next"}}
     </a>

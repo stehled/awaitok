@@ -3,18 +3,19 @@
 <main id="content">
   <a class="back" href="/history">{{template "icon" "back"}}History</a>
   <h1>Action history</h1>
-  <p>{{.Type}} · {{.Connection}} · {{.Status}}<br><code data-copy>{{.ID}}</code></p>
+  <p>{{.Type}} · {{.Connection}} · Revision {{.Revision}}<br><code data-copy>{{.ID}}</code></p>
+  <p class="states"><span class="state" data-state="{{.Status}}">{{.Status}}</span>{{if .Execution}} <span class="state" data-state="{{.Execution}}">{{.Execution}}</span>{{end}}</p>
   {{if .Purged}}<p>Content unavailable (purged)</p>{{end}}
-  {{if .Delivery}}
-    <p>Delivery · {{.Delivery}}</p>
-    {{if .Execution}}<p class="{{if eq .Execution "overdue"}}warning{{end}}">Execution · {{.Execution}}</p>{{end}}
-  {{end}}
+  {{if .Stale}}<p class="warning">The configuration changed after this proposal, so it can no longer be decided. Submit a new proposal.</p>
+  {{else if eq .Status "blocked"}}<p class="warning">A prohibition cannot be evaluated. An approver can correct or reject this action in the Inbox.</p>{{end}}
+  {{if .Execution}}{{template "component.execution" .}}{{end}}
   <h2>Activity timeline</h2>
   <div class="timeline">
   {{range .Timeline}}
     <article>
-      <h2>{{.Event}} · Revision {{.Revision}}</h2>
+      <h2>{{.Label}} · Revision {{.Revision}}</h2>
       <time>{{.Timestamp}}</time>
+      {{if .Message}}<blockquote class="note">{{.Message}}</blockquote>{{end}}
       {{if not .Attempt}}
       <p>{{if .Issuer}}{{.Subject}} · {{.Issuer}}{{else if .Subject}}Rule · {{.Subject}}{{else}}System{{end}}</p>
       <details>
@@ -29,7 +30,7 @@
       </details>
       {{end}}
     </article>
-  {{end}}
+  {{else}}No activity recorded.{{end}}
   </div>
 </main>
 {{template "layout.footer"}}

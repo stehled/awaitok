@@ -1,4 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" fill="#006957"/>
-  <text x="256" y="324" text-anchor="middle" font-family="sans-serif" font-size="192" font-weight="bold" fill="white">OK</text>
+  <g transform="translate(46 46) scale(.82)" fill="none" stroke="#fff" stroke-width="50" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M320 117A153 153 0 1 0 407 280" stroke-opacity=".55"/>
+    <path d="M178 256l66 66 160-172"/>
+  </g>
 </svg>

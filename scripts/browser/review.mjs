@@ -32,7 +32,7 @@ async function checkInboxRefresh() {
 }
 
 async function checkScreens(page) {
-  for (const route of ["/", "/history", "/delivery"]) {
+  for (const route of ["/", "/history"]) {
     await page.goto(origin + route);
     for (const detail of [false, true]) {
       if (detail) await page.locator(".entry").first().tap();

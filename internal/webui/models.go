@@ -10,6 +10,7 @@ import (
 type Entry struct {
 	Item
 	AccountID, Proposer, Issuer, Alias, Title string
+	Execution                                 string
 	Preview                                   []Field
 }
 
@@ -51,7 +52,11 @@ type Editor struct {
 type Change struct{ Path, Before, After string }
 
 type Operation struct {
-	Execution    string
+	// Execution extends the delivery state once the executor reports a result.
+	Execution      string
+	ReportsResults bool
+	// Audited is false for operators who may only retry deliveries.
+	Audited      bool
 	CanReadFiles bool
 	FilesExpired bool
 	Item
@@ -60,10 +65,13 @@ type Operation struct {
 	Attempts             []Attempt
 	CSRF                 string
 	Changed, Purged      bool
-	Next                 string
+	// Stale marks an open action that configuration drift made undecidable.
+	Stale bool
+	Next  string
 }
 
 type AuditEvent struct {
+	Message                                                 string
 	Attempt                                                 bool
 	Files                                                   []webhook.File
 	Event, Issuer, Subject, Hash, Contract, Config, Payload string
@@ -71,6 +79,35 @@ type AuditEvent struct {
 }
 
 func (e AuditEvent) Timestamp() string { return time.UnixMilli(e.At).UTC().Format(time.RFC3339Nano) }
+
+// Label keeps delivery and confirmed execution apart in the timeline.
+func (e AuditEvent) Label() string {
+	switch e.Event {
+	case "resumed":
+		return "delivery retried"
+	case "execution_succeeded":
+		return "executed"
+	case "execution_failed":
+		return "execution failed"
+	case "execution_soft_fail":
+		return "execution failed without effect"
+	case "execution_overdue":
+		return "execution result overdue"
+	}
+	return e.Event
+}
+
+// Message returns the executor's note on the latest reported result. It may
+// quote the payload, so it is loaded only with the audit trail.
+func (o Operation) Message() string {
+	for _, e := range slices.Backward(o.Events) {
+		switch e.Event {
+		case "execution_succeeded", "execution_failed", "execution_soft_fail":
+			return e.Message
+		}
+	}
+	return ""
+}
 
 // Timeline combines retained events and attempts without exposing history
 // to operators with retry-only access.

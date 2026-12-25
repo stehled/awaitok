@@ -5,6 +5,7 @@ import (
 	"awaitok/pkg/webhook"
 	"crypto/ed25519"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -89,6 +90,22 @@ func TestBearerResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := deliver()
+	// The acknowledgment alone must not count as execution.
+	page := func(path, expected string) {
+		t.Helper()
+		review, err := Review(d, s, func(*http.Request) (catalog.Principal, error) { return owner, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		review.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), expected) || strings.Contains(w.Body.String(), `data-state="executed"`) {
+			t.Fatal(path, w.Code, w.Body.String())
+		}
+	}
+	page("/history?execution=delivered", st.ID)
+	page("/history/"+st.ID, "Waiting for it to confirm execution")
+	page("/history?execution=executed", "No actions to show")
 	if err = s.ConfigureRetention(d); err != nil {
 		t.Fatal(err)
 	}
@@ -126,8 +143,8 @@ func TestBearerResult(t *testing.T) {
 			t.Fatalf("%s status %d missing %s", path, w.Code, expected)
 		}
 	}
-	checkPage("/delivery?status=overdue", st.ID)
-	checkPage("/delivery/"+st.ID, "Execution · overdue")
+	checkPage("/history?status=approved&execution=overdue", st.ID)
+	checkPage("/history/"+st.ID, "no execution result arrived in time")
 	checkPage("/history/"+st.ID, "Delivery · HTTP 201")
 	if current, err := s.lookup(ctx, owner, st.ID); err != nil || current.DeliveryStatus != "delivered" || current.ExecutionStatus != "" {
 		t.Fatal(current, err)
@@ -157,8 +174,28 @@ func TestBearerResult(t *testing.T) {
 	d.Connections["personal"] = signed
 	send(first, "succeeded", nil, 401)
 	d.Connections["personal"] = c
-	send(first, "soft_fail", nil, 201)
-	send(first, "soft_fail", nil, 200)
+	report := func(body string) func(*http.Request) {
+		return func(r *http.Request) { r.Body = io.NopCloser(strings.NewReader(body)) }
+	}
+	send(first, "soft_fail", report(`{"outcome":"soft_fail","detail":"x"}`), 400)
+	send(first, "soft_fail", report(`{"outcome":"soft_fail","message":1}`), 400)
+	send(first, "soft_fail", report(`{"outcome":"soft_fail","message":"a","message":"b"}`), 400)
+	send(first, "soft_fail", report(`{"message":"no outcome"}`), 400)
+	send(first, "soft_fail", report(`{"outcome":"soft_fail","message":"Rate <limited>\u0000`+strings.Repeat("é", 2000)+`"}`), 201)
+	send(first, "soft_fail", report(`{"outcome":"soft_fail","message":"changed later"}`), 200)
+	checkPage("/history/"+st.ID, "Rate &lt;limited&gt;é")
+	var note string
+	if err = s.db.QueryRow("SELECT message FROM execution_messages").Scan(&note); err != nil || len([]rune(note)) != webhook.MaxResultMessage || !strings.HasSuffix(note, "é…") {
+		t.Fatal(note, err)
+	}
+	auditors := d.Actions[0].Grants["history"]
+	delete(d.Actions[0].Grants, "history")
+	w := httptest.NewRecorder()
+	review.ServeHTTP(w, httptest.NewRequest("GET", "/history/"+st.ID, nil))
+	if w.Code != 200 || strings.Contains(w.Body.String(), "Rate") {
+		t.Fatal("retry grant exposed the message", w.Code)
+	}
+	d.Actions[0].Grants["history"] = auditors
 	if _, err = s.db.Exec("UPDATE outbox SET next_attempt_at=0"); err != nil {
 		t.Fatal(err)
 	}
@@ -171,8 +208,9 @@ func TestBearerResult(t *testing.T) {
 	send(second, "succeeded", nil, 201)
 	send(second, "succeeded", nil, 200)
 	send(second, "hard_fail", nil, 409)
-	checkPage("/history/"+st.ID, "Execution · succeeded")
-	checkPage("/delivery?status=overdue", "No deliveries to show")
+	checkPage("/history?execution=executed", st.ID)
+	checkPage("/history/"+st.ID, `data-state="executed"`)
+	checkPage("/history?execution=overdue", "No actions to show")
 	if m, err := s.Metrics(ctx); err != nil || !strings.Contains(m, "awaitok_executions_overdue 0") {
 		t.Fatal(m, err)
 	}

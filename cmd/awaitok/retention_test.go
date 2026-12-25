@@ -86,7 +86,7 @@ func TestRetentionRetry(t *testing.T) {
 	s := launch(t, setup, func(_ string, d obj) { d["actions"].([]any)[0].(obj)["max_attempts"] = 1 })
 	id, _ := decideDelivery(t, s, "local", "approve")
 	expectDelivery(t, s, id, "exhausted")
-	path := "/delivery/" + id
+	path := "/history/" + id
 	user := s.token(t, "human", "demo", nil)
 	set(89 * day)
 	form := retryForm(t, s.page(t, user, path, nil, "", 200))
@@ -96,7 +96,7 @@ func TestRetentionRetry(t *testing.T) {
 	form = retryForm(t, s.page(t, user, path, nil, "", 200))
 	set(90 * day)
 	s.page(t, user, path+"/retry", form, origin, 403)
-	retentionPage(t, s, path, "unknown", "Resume delivery")
+	retentionPage(t, s, path, "unknown", "Retry delivery")
 	retentionPage(t, s, "/history/"+id, "purged", "Hello")
 	expectDelivery(t, s, id, "unknown")
 }
@@ -160,7 +160,7 @@ func TestRetentionInFlight(t *testing.T) {
 	expectDelivery(t, s, id, "exhausted")
 	set(89 * day)
 	user := s.token(t, "human", "demo", nil)
-	path := "/delivery/" + id
+	path := "/history/" + id
 	form := retryForm(t, s.page(t, user, path, nil, "", 200))
 	s.page(t, user, path+"/retry", form, origin, 303)
 	select {
@@ -169,7 +169,7 @@ func TestRetentionInFlight(t *testing.T) {
 		t.Fatal("no retry")
 	}
 	set(90 * day)
-	retentionPage(t, s, "/history/"+id, id, "resumed")
+	retentionPage(t, s, "/history/"+id, id, "delivery retried")
 	retentionPage(t, s, "/actions/"+id, "Hello", "purged")
 	close(release)
 	expectDelivery(t, s, id, "delivered")
@@ -198,11 +198,11 @@ func TestRetentionRetryAfter(t *testing.T) {
 	expectDelivery(t, s, id, "exhausted")
 	set(89 * day)
 	user := s.token(t, "human", "demo", nil)
-	path := "/delivery/" + id
+	path := "/history/" + id
 	form := retryForm(t, s.page(t, user, path, nil, "", 200))
 	s.page(t, user, path+"/retry", form, origin, 303)
 	expectDelivery(t, s, id, "exhausted")
-	retentionPage(t, s, path, "Resume delivery", "Next attempt")
+	retentionPage(t, s, path, "Retry delivery", "Next attempt")
 	set(90 * day)
 	expectDelivery(t, s, id, "unknown")
 }
@@ -217,7 +217,7 @@ func TestRetentionUnbound(t *testing.T) {
 	set(90 * day)
 	expectDelivery(t, s, id, "unknown")
 	user := s.token(t, "human", "demo", nil)
-	for _, section := range []string{"/actions/", "/history/", "/delivery/"} {
+	for _, section := range []string{"/actions/", "/history/"} {
 		s.page(t, user, section+id, nil, "", 403)
 	}
 }

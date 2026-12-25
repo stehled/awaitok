@@ -36,7 +36,7 @@ An older binary rejects version 9. For a rollback, stop writes and restore
 the pre-upgrade backup into a separate directory. Reconcile any decisions
 or deliveries made after that snapshot with executors before resuming.
 
-Inbox, History and Delivery return 25 entries per page. Counts and entries
+Inbox and History return 25 entries per page. Counts and entries
 use the same read transaction. The inbox HEAD check reads the generation
 and next deadline for each authorized action type and Connection pair.
 Expiry can invalidate the view before the retention sweep runs.
@@ -123,7 +123,7 @@ use stderr. Check exit status. History is the durable decision record.
 | service_failed | Validate pins, file paths, secret permissions, signing profile, DB directory and listener conflicts. Errors intentionally omit raw inputs. |
 | Access denied or no tools | Compare hosts, issuer, key IDs, audience, clocks, roles and both grant lists. Refresh discovery per user. |
 | Stale review | Reload the latest revision. Check the original deadline and configuration changes before a new proposal. |
-| Suspended or exhausted delivery | Inspect Delivery and receiver records by action ID and revision. Check binding, URI, CA bundle, clocks, signature keys, credentials and response status. |
+| Suspended or exhausted delivery | Filter History by execution state and compare receiver records by action ID and revision. Check binding, URI, CA bundle, clocks, signature keys, credentials and response status. |
 | Missing alert | Check subscriptions, URL file and notification diagnostics separately from executor delivery. |
 
 Reporting is off by default. To opt in inject SENTRY_DSN as a protected

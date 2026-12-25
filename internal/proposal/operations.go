@@ -9,7 +9,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"time"
 )
@@ -30,116 +32,99 @@ func grantedActions(d *catalog.Deployment, p catalog.Principal, permission strin
 	return grants
 }
 
+// History admits both auditors and operators who may only retry deliveries.
+// The latter see delivery state without payloads, identities or decisions.
 func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Verify, secret []byte, pages *webui.Renderer) {
-	for _, route := range []struct{ path, permission, list, detail string }{
-		{"/history", "history", webui.HistoryPage, webui.HistoryDetailPage},
-		{"/delivery", "retry", webui.DeliveriesPage, webui.DeliveryDetailPage},
-	} {
-		path, permission := route.path, route.permission
-		handler := func(w http.ResponseWriter, r *http.Request) {
-			p, err := verify(r)
-			if err != nil {
-				http.Error(w, "unauthorized", 401)
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		p, err := verify(r)
+		if err != nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		audited, retryable := grantedActions(d, p, "history"), grantedActions(d, p, "retry")
+		grants := maps.Clone(audited)
+		maps.Copy(grants, retryable)
+		if len(grants) == 0 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if r.Method == http.MethodPost && (r.Header.Get("Origin") != d.Access.ReviewOrigin() || r.URL.RawQuery != "" || r.ParseForm() != nil || len(r.PostForm) != 1 || len(r.PostForm["csrf"]) != 1) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if r.PathValue("id") == "" {
+			s.renderList(w, r, pages, webui.HistoryPage, grants, audited, d)
+			return
+		}
+		ctx := r.Context()
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			http.Error(w, "unavailable", http.StatusInternalServerError)
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+		v, err := loadOperation(ctx, tx, r.PathValue("id"))
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "unavailable", http.StatusInternalServerError)
+			return
+		}
+		key := actionConnection{v.Type, v.Connection}
+		a, canRetry := retryable[key]
+		_, v.Audited = audited[key]
+		canRetry = canRetry && v.Delivery != ""
+		if err != nil || !v.Audited && !canRetry || r.Method == http.MethodPost && !canRetry {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if canRetry {
+			if err := s.prepareRetry(&v, r, tx, d, a, secret); err != nil {
+				http.Error(w, "unavailable", http.StatusInternalServerError)
 				return
 			}
-			grants := grantedActions(d, p, permission)
-			if len(grants) == 0 {
-				http.Error(w, "forbidden", 403)
-				return
-			}
-			if r.Method == http.MethodPost && (r.Header.Get("Origin") != d.Access.ReviewOrigin() || r.URL.RawQuery != "" || r.ParseForm() != nil || len(r.PostForm) != 1 || len(r.PostForm["csrf"]) != 1) {
-				http.Error(w, "forbidden", 403)
-				return
-			}
-			if r.PathValue("id") == "" {
-				s.renderList(w, r, pages, route.list, grants, d)
-				return
-			}
-			ctx := r.Context()
-			tx, err := s.db.BeginTx(ctx, nil)
-			if err != nil {
-				http.Error(w, "unavailable", 500)
-				return
-			}
-			defer tx.Rollback()
-			id := r.PathValue("id")
-			list, err := operationList(ctx, tx, grants, id, permission)
-			if err != nil {
-				http.Error(w, "unavailable", 500)
-				return
-			}
-			if len(list) == 0 {
-				http.Error(w, "forbidden", 403)
-				return
-			}
-			v := list[0]
+		}
+		if r.Method == http.MethodPost {
+			resumeDelivery(&v, w, r, tx, p)
+			return
+		}
+		v.ReportsResults = d.Connections[v.Connection].ResultURL != ""
+		if v.Audited {
 			v.CanReadFiles = canRead(d, p, v.Type, v.Connection)
-			if permission == "history" {
-				if err := loadHistory(&v, ctx, tx); err != nil {
-					http.Error(w, "unavailable", 500)
-					return
-				}
-			}
-			if v.Delivery != "" && r.Method != http.MethodPost {
-				if err := loadAttempts(&v, ctx, tx); err != nil {
-					http.Error(w, "unavailable", 500)
-					return
-				}
-			}
-			if permission == "retry" {
-				a := grants[actionConnection{v.Type, v.Connection}]
-				if err := s.prepareRetry(&v, r, tx, d, a, secret); err != nil {
-					http.Error(w, "unavailable", 500)
-					return
-				}
-				if r.Method == http.MethodPost {
-					resumeDelivery(&v, w, r, tx, p)
-					return
-				}
-			}
-			tx.Rollback()
-			pages.Render(w, route.detail, v)
+			err = loadHistory(&v, ctx, tx)
 		}
-		mux.HandleFunc("GET "+path, handler)
-		mux.HandleFunc("GET "+path+"/{id}", handler)
-		if permission == "retry" {
-			mux.HandleFunc("POST /delivery/{id}/retry", handler)
+		if err == nil && v.Delivery != "" {
+			err = loadAttempts(&v, ctx, tx)
 		}
+		if err != nil {
+			http.Error(w, "unavailable", http.StatusInternalServerError)
+			return
+		}
+		_ = tx.Rollback()
+		pages.Render(w, webui.HistoryDetailPage, v)
 	}
+	mux.HandleFunc("GET "+webui.HistoryPath, handler)
+	mux.HandleFunc("GET "+webui.HistoryPath+"/{id}", handler)
+	mux.HandleFunc("POST "+webui.HistoryPath+"/{id}/retry", handler)
 }
 
 // Resolve permissions from the frozen Connection, never a request parameter.
-func operationList(ctx context.Context, tx *sql.Tx, grants map[actionConnection]catalog.Action, id, permission string) ([]webui.Operation, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.type,`+reviewStatus+`,a.current_revision,a.purged,
+func loadOperation(ctx context.Context, tx *sql.Tx, id string) (webui.Operation, error) {
+	var v webui.Operation
+	err := tx.QueryRowContext(ctx, `SELECT a.id,a.type,`+reviewStatus+`,a.current_revision,a.purged,
  coalesce(json_extract(CAST(r.envelope AS TEXT),'$.connection_id'),''),
- coalesce(o.delivery_status,'')
+ coalesce(o.delivery_status,''),`+executionState+`,a.status='blocked' AND NOT `+decidable+`
  FROM actions a JOIN revisions r ON r.action_id=a.id AND r.revision=a.current_revision
  LEFT JOIN outbox o ON o.action_id=a.id AND o.revision=a.current_revision
- WHERE a.id=?2 AND (?3='history' OR o.action_id IS NOT NULL)
- ORDER BY a.rowid DESC`, reviewNow().UnixMilli(), id, permission)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var list []webui.Operation
-	for rows.Next() {
-		var v webui.Operation
-		if err := rows.Scan(&v.ID, &v.Type, &v.Status, &v.Revision, &v.Purged, &v.Connection, &v.Delivery); err != nil {
-			return nil, err
-		}
-		if _, ok := grants[actionConnection{v.Type, v.Connection}]; ok {
-			list = append(list, v)
-		}
-	}
-	return list, rows.Err()
+ WHERE a.id=?2`, reviewNow().UnixMilli(), id).Scan(&v.ID, &v.Type, &v.Status, &v.Revision, &v.Purged, &v.Connection, &v.Delivery, &v.Execution, &v.Stale)
+	return v, err
 }
 
 func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 	if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM uploads WHERE action_id=?)", v.ID).Scan(&v.FilesExpired); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT a.event,a.at,a.issuer,a.subject,a.revision,r.hash,r.envelope
+	rows, err := tx.QueryContext(ctx, `SELECT a.event,a.at,a.issuer,a.subject,a.revision,r.hash,r.envelope,coalesce(n.message,'')
  FROM audit a JOIN revisions r ON r.action_id=a.action_id AND r.revision=a.revision
+ LEFT JOIN execution_messages n ON n.audit_id=a.id
  WHERE a.action_id=? ORDER BY a.id`, v.ID)
 	if err != nil {
 		return err
@@ -148,7 +133,7 @@ func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 	for rows.Next() {
 		var e webui.AuditEvent
 		var rev detail
-		if err := rows.Scan(&e.Event, &e.At, &e.Issuer, &e.Subject, &e.Revision, &e.Hash, &rev.Bytes); err != nil {
+		if err := rows.Scan(&e.Event, &e.At, &e.Issuer, &e.Subject, &e.Revision, &e.Hash, &rev.Bytes, &e.Message); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(rev.Bytes, &rev.Envelope); err != nil {
@@ -162,9 +147,6 @@ func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 }
 
 func loadAttempts(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
-	if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT outcome FROM execution_results WHERE action_id=?1 AND revision=?2),(SELECT 'overdue' FROM execution_rounds JOIN result_deadlines USING(execution_id) WHERE action_id=?1 AND revision=?2 AND alerted=1),'')", v.ID, v.Revision).Scan(&v.Execution); err != nil {
-		return err
-	}
 	rows, err := tx.QueryContext(ctx, "SELECT started,code FROM delivery_attempts WHERE action_id=? AND revision=? ORDER BY id DESC", v.ID, v.Revision)
 	if err != nil {
 		return err
@@ -238,5 +220,5 @@ func resumeDelivery(v *webui.Operation, w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "retry unavailable", 500)
 		return
 	}
-	http.Redirect(w, r, "/delivery/"+v.ID, http.StatusSeeOther)
+	http.Redirect(w, r, webui.HistoryPath+"/"+v.ID, http.StatusSeeOther)
 }

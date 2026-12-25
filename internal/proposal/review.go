@@ -104,7 +104,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		s.renderList(w, r, pages, webui.InboxPage, allowed, d)
+		s.renderList(w, r, pages, webui.InboxPage, allowed, allowed, d)
 	})
 	mux.HandleFunc("GET /actions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := verify(r)

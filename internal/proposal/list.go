@@ -23,6 +23,20 @@ func scopes(grants map[actionConnection]catalog.Action) string {
 	return string(data)
 }
 
+// Acknowledgment alone means delivered. Only a confirmed success from the
+// executor means executed.
+const executionState = `CASE WHEN a.delivery_state='delivered' THEN coalesce(
+ (SELECT CASE x.outcome WHEN 'succeeded' THEN 'executed' ELSE 'failed' END FROM execution_results x
+ WHERE x.action_id=a.id AND x.revision=a.current_revision),
+ (SELECT 'overdue' FROM execution_rounds x JOIN result_deadlines t USING(execution_id)
+ WHERE x.action_id=a.id AND x.revision=a.current_revision AND x.outcome IS NULL AND t.alerted=1),
+ 'delivered') ELSE coalesce(a.delivery_state,'') END`
+
+// Configuration drift leaves nothing to decide. A blocked prohibition can
+// still be corrected or rejected, so only that kind stays in the inbox.
+const decidable = `(a.status='pending' OR a.status='blocked' AND a.current_revision=1 AND EXISTS(
+ SELECT 1 FROM policy_results p WHERE p.action_id=a.id AND p.outcome='blocked' AND p.stale=0))`
+
 const scopeSQL = `WITH allowed(kind,account) AS (
  SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?2)
 ) `
@@ -39,7 +53,8 @@ func inboxVersion(ctx context.Context, tx *sql.Tx, now int64, scope string) (str
 	return digest([]byte(version)), err
 }
 
-func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.Renderer, name string, grants map[actionConnection]catalog.Action, d *catalog.Deployment) {
+// The audited subset may list actions that never reached delivery.
+func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.Renderer, name string, grants, audited map[actionConnection]catalog.Action, d *catalog.Deployment) {
 	ctx := r.Context()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -62,7 +77,7 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 		}
 	}
 	// Compute counts and read the selected page from the same SQLite snapshot.
-	page, err := readList(ctx, tx, r, name, scope, now, grants, d)
+	page, err := readList(ctx, tx, r, name, scope, now, grants, audited, d)
 	if err != nil {
 		http.Error(w, "list unavailable", http.StatusInternalServerError)
 		return
@@ -76,24 +91,20 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 	pages.Render(w, name, page)
 }
 
-func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope string, now int64, grants map[actionConnection]catalog.Action, d *catalog.Deployment) (webui.List, error) {
+func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope string, now int64, grants, audited map[actionConnection]catalog.Action, d *catalog.Deployment) (webui.List, error) {
 	var page webui.List
-	status, order := reviewStatus, "a.rowid DESC"
+	status, execution, order := reviewStatus, executionState, "a.rowid DESC"
 	from := " FROM actions a"
 	where := " WHERE (a.type,a.connection_id) IN (SELECT kind,account FROM allowed)"
-	switch name {
-	case webui.InboxPage:
-		status = "a.status"
-		order = "a.expires_at,a.id"
-		where += " AND a.status IN ('pending','blocked') AND a.expires_at>?1"
-	case webui.DeliveriesPage:
-		status = `CASE WHEN a.delivery_state='delivered' AND EXISTS(
- SELECT 1 FROM execution_rounds x JOIN result_deadlines t USING(execution_id)
- WHERE x.action_id=a.id AND x.revision=a.current_revision AND x.outcome IS NULL AND t.alerted=1)
- THEN 'overdue' ELSE a.delivery_state END`
-		where += " AND a.delivery_state IS NOT NULL"
-	}
 	args := []any{now, scope}
+	if name == webui.InboxPage {
+		status, execution = "a.status", "''"
+		order = "a.expires_at,a.id"
+		where += " AND a.status IN ('pending','blocked') AND a.expires_at>?1 AND " + decidable
+	} else if len(audited) < len(grants) {
+		where += " AND (a.delivery_state IS NOT NULL OR (a.type,a.connection_id) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?3)))"
+		args = append(args, scopes(audited))
+	}
 	// Group by indexed stored state. Split pending/blocked counts by deadline
 	// without sorting the entire history by an evaluated CASE expression.
 	groupStatus, expired := status, "0"
@@ -101,7 +112,7 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 		groupStatus = "a.status"
 		expired = "sum(a.status IN ('pending','blocked') AND a.expires_at<=?1)"
 	}
-	rows, err := tx.QueryContext(ctx, scopeSQL+"SELECT a.type,a.connection_id,"+groupStatus+",count(*),"+expired+from+where+" GROUP BY 1,2,3", args...)
+	rows, err := tx.QueryContext(ctx, scopeSQL+"SELECT a.type,a.connection_id,"+groupStatus+","+execution+",count(*),"+expired+from+where+" GROUP BY 1,2,3,4", args...)
 	if err != nil {
 		return page, err
 	}
@@ -110,11 +121,11 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 	for rows.Next() {
 		var g webui.Group
 		var past int
-		if err := rows.Scan(&g.Type, &g.Account, &g.Status, &g.Count, &past); err != nil {
+		if err := rows.Scan(&g.Type, &g.Account, &g.Status, &g.Execution, &g.Count, &past); err != nil {
 			return page, err
 		}
 		if past > 0 {
-			groups = append(groups, webui.Group{Type: g.Type, Account: g.Account, Status: "expired", Count: past})
+			groups = append(groups, webui.Group{Type: g.Type, Account: g.Account, Status: "expired", Execution: g.Execution, Count: past})
 			g.Count -= past
 		}
 		if g.Count > 0 {
@@ -128,7 +139,7 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 	if page.Total == 0 {
 		return page, nil
 	}
-	columns := map[string]string{"type": "a.type", "account": "a.connection_id", "status": status}
+	columns := map[string]string{"type": "a.type", "account": "a.connection_id", "status": status, "execution": execution}
 	for _, f := range page.Filters {
 		if f.Value != "" {
 			where += " AND " + columns[f.Name] + "=?"
@@ -136,12 +147,12 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 		}
 	}
 	args = append(args, webui.PageSize, (page.Page-1)*webui.PageSize)
-	// Scan newest first for history and deliveries. Avoid sorting all rows
+	// Scan newest first for history. Avoid sorting all rows
 	// by rowid before applying LIMIT.
 	if name != webui.InboxPage {
 		from = " FROM actions a NOT INDEXED"
 	}
-	query := scopeSQL + "SELECT a.id,a.type,a.connection_id," + status + ",a.current_revision,a.expires_at,a.issuer,a.subject" + from + where + " ORDER BY " + order + " LIMIT ? OFFSET ?"
+	query := scopeSQL + "SELECT a.id,a.type,a.connection_id," + status + "," + execution + " AS execution,a.current_revision,a.expires_at,a.issuer,a.subject" + from + where + " ORDER BY " + order + " LIMIT ? OFFSET ?"
 	// Fetch payloads only for the authorized inbox page, in the same snapshot.
 	if name == webui.InboxPage {
 		query = "SELECT p.*,r.envelope FROM (" + query + ") p LEFT JOIN revisions r ON r.action_id=p.id AND r.revision=p.current_revision ORDER BY p.expires_at,p.id"
@@ -154,7 +165,7 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 	for entries.Next() {
 		var e webui.Entry
 		var envelope []byte
-		dest := []any{&e.ID, &e.Type, &e.AccountID, &e.Status, &e.Revision, &e.Expires, &e.Issuer, &e.Proposer}
+		dest := []any{&e.ID, &e.Type, &e.AccountID, &e.Status, &e.Execution, &e.Revision, &e.Expires, &e.Issuer, &e.Proposer}
 		if name == webui.InboxPage {
 			dest = append(dest, &envelope)
 		}
@@ -183,12 +194,13 @@ func inboxPreview(e *webui.Entry, a catalog.Action, envelope []byte) {
 	if e.Title == "" {
 		e.Title = a.Definition.Description
 	}
-	for _, key := range []string{"to", "subject", "title", "body", "message", "content"} {
+	for _, path := range webui.SortPaths([]string{"/to", "/subject", "/title", "/body", "/message", "/content"}, a.FieldOrder) {
+		key := path[1:]
 		raw, ok := v.Payload[key]
 		if !ok {
 			continue
 		}
-		schema := a.SchemaAt("/" + key)
+		schema := a.SchemaAt(path)
 		var value string
 		if schema == nil || json.Unmarshal(raw, &value) != nil {
 			continue

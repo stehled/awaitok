@@ -1,6 +1,8 @@
 name: CI
 on:
+  # The release workflow runs these checks for main before publishing.
   push:
+    branches-ignore: [main]
   pull_request:
   workflow_call:
 permissions:

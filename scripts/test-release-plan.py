@@ -19,6 +19,10 @@ def check(allowed, **overrides):
 
 
 assert check(True, GITHUB_REF="refs/heads/test")["version"] == "sha-aaaaaaaaaaaa"
+# A push to main has no workflow inputs apart from the forced publish.
+pushed = check(True, RELEASE="", PUBLISH="true", LATEST="", PRE="")
+assert pushed["version"] == pushed["sha_tag"] == "sha-aaaaaaaaaaaa"
+assert pushed["image"] == "ghcr.io/stehled/awaitok"
 assert check(True, VERSION="0.1.0", RELEASE="true", LATEST="true")["series"] == "0.1"
 assert check(True, VERSION="0.1.0-rc.1", PRE="true", PUBLISH="true")["series"] == ""
 check(False, VERSION="0.1.0-rc.1", PRE="true", PUBLISH="true", LATEST="true")

@@ -6,7 +6,6 @@
   <nav aria-label="Main">
     <a href="/" {{if or (eq . "Inbox") (eq . "Review")}}aria-current="page"{{end}}>{{template "icon" "inbox"}}Inbox</a>
     <a href="/history" {{if or (eq . "History") (eq . "Action history")}}aria-current="page"{{end}}>{{template "icon" "history"}}History</a>
-    <a href="/delivery" {{if or (eq . "Delivery") (eq . "Delivery details")}}aria-current="page"{{end}}>{{template "icon" "send"}}Delivery</a>
   </nav>
 </div></header>
 {{end}}

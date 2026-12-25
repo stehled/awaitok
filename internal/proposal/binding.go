@@ -29,7 +29,8 @@ func binding(a catalog.Action, id string, c catalog.Connection) (webhook.Envelop
 		AuthMode: c.Auth.Mode, AuthHeader: c.Auth.Header,
 	}
 	a.Connections = []string{id}
-	a.Retention = catalog.Retention{} // Storage policy does not change the approved operation.
+	// Storage policy and display order do not change the approved operation.
+	a.Retention, a.FieldOrder = catalog.Retention{}, nil
 	parts := []any{a, e}
 	if c.Files.Enabled {
 		parts = append(parts, c.Files, c.Files.Origin)
@@ -124,7 +125,7 @@ func (s *Store) BlockStale(d *catalog.Deployment) error {
 			if _, err := s.db.Exec("UPDATE policy_results SET stale=1 WHERE action_id=?", id); err != nil {
 				return err
 			}
-			if _, err := s.db.Exec("UPDATE actions SET status='blocked' WHERE id=? AND status='pending'", id); err != nil {
+			if _, err := s.db.Exec("UPDATE actions SET status='blocked' WHERE id=? AND status IN ('pending','blocked')", id); err != nil {
 				return err
 			}
 		}

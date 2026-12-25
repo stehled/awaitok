@@ -55,6 +55,10 @@ const request = bearerResult(delivery,
 // fetch(request) sends the callback.
 ```
 
+Pass a fourth argument to explain a failure to reviewers, for example
+`bearer_result(delivery, url, "hard_fail", "Card declined")`. See
+[result messages](webhook.md#explain-a-result).
+
 Set `account` to the empty string for a binding with no external ID. Both
 SDKs require signature-only inbound authentication (`auth.mode=signature`).
 The separate `results` setting accepts `none`, `bearer` or `signature`.

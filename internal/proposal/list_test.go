@@ -43,11 +43,12 @@ func BenchmarkReview100K(b *testing.B) {
  INSERT INTO revisions SELECT id,1,CAST('{"connection_id":"local","payload":{"title":"Hi"}}' AS BLOB),'hash' FROM actions;
  INSERT INTO outbox(action_id,revision,destination,envelope,delivery_status)
  SELECT id,1,'local',x'00','delivered' FROM actions WHERE status='approved';
+ INSERT INTO execution_results SELECT id,1,'succeeded' FROM actions WHERE status='approved' AND CAST(id AS INTEGER)%2=0;
  COMMIT;`)
 	if err != nil {
 		b.Fatal(err)
 	}
-	for _, tc := range []struct{ name, method, path string }{{"inbox", "GET", "/"}, {"refresh", "HEAD", "/"}, {"history", "GET", "/history?status=approved&page=10"}, {"delivery", "GET", "/delivery?status=delivered&page=10"}} {
+	for _, tc := range []struct{ name, method, path string }{{"inbox", "GET", "/"}, {"refresh", "HEAD", "/"}, {"history", "GET", "/history?status=approved&page=10"}, {"execution", "GET", "/history?execution=executed&page=10"}} {
 		b.Run(tc.name, func(b *testing.B) {
 			r := httptest.NewRequest(tc.method, tc.path, nil)
 			for b.Loop() {
@@ -154,6 +155,39 @@ func TestReviewScopedPagination(t *testing.T) {
 	}
 }
 
+func TestInboxOmitsStaleActions(t *testing.T) {
+	s, h := reviewFixture(t)
+	_, err := s.db.Exec(`INSERT INTO actions(id,issuer,subject,type,status,current_revision,expires_at,connection_id)
+ SELECT value,'test','demo','note.create','blocked',1,4102444800000,'local' FROM json_each('["prohibited","drifted","both"]');
+ INSERT INTO revisions SELECT id,1,CAST('{"connection_id":"local","payload":{}}' AS BLOB),'hash' FROM actions;
+ INSERT INTO policy_results(action_id,rule_id,outcome,config_sha256,public_message,stale) VALUES
+ ('prohibited','r','blocked','',  '',0),('drifted','','manual','','',1),('both','r','blocked','','',1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	inbox, history := get("/"), get("/history?status=blocked")
+	for id, open := range map[string]bool{"prohibited": true, "drifted": false, "both": false} {
+		if strings.Contains(inbox, "/actions/"+id) != open || !strings.Contains(history, "/history/"+id) {
+			t.Fatal(id, inbox, history)
+		}
+		if strings.Contains(get("/history/"+id), "can no longer be decided") == open {
+			t.Fatal("wrong explanation", id)
+		}
+	}
+	if !strings.Contains(inbox, `class="count">1<`) {
+		t.Fatal(inbox)
+	}
+}
+
 func TestInboxMessagePreview(t *testing.T) {
 	a := catalog.Action{SHA256: "pin", Validator: &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
 		"to": {Title: "Recipient"}, "body": {Title: "Message"},
@@ -163,6 +197,12 @@ func TestInboxMessagePreview(t *testing.T) {
 	inboxPreview(&e, a, raw)
 	if len(e.Preview) != 2 || e.Preview[0].Label != "Recipient" || e.Preview[0].Value != "+420123" || e.Preview[1].Value != "Ahoj "+strings.Repeat("č", 91)+"…" {
 		t.Fatal(e.Preview)
+	}
+	a.FieldOrder = []string{"/body", "/to"}
+	var ordered webui.Entry
+	inboxPreview(&ordered, a, raw)
+	if len(ordered.Preview) != 2 || ordered.Preview[0].Label != "Message" {
+		t.Fatal(ordered.Preview)
 	}
 	a.SHA256 = "changed"
 	var stale webui.Entry

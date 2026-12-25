@@ -69,6 +69,53 @@ func describe(key, path string, schema *jsonschema.Schema, value any) Field {
 	return f
 }
 
+// Sort arranges object properties by the configured pointers. Unlisted
+// properties follow in their existing order. Array items never move.
+func (f *Field) Sort(order []string) {
+	if len(order) == 0 {
+		return
+	}
+	if f.Kind == "object" {
+		ranks := make(map[string]int, len(f.Children))
+		for _, child := range f.Children {
+			ranks[child.Path] = position(order, child.Path)
+		}
+		slices.SortStableFunc(f.Children, func(a, b Field) int { return ranks[a.Path] - ranks[b.Path] })
+	}
+	for i := range f.Children {
+		f.Children[i].Sort(order)
+	}
+}
+
+// SortPaths applies the same order to a flat list of pointers.
+func SortPaths(paths, order []string) []string {
+	sorted := slices.Clone(paths)
+	if len(order) == 0 {
+		return sorted
+	}
+	ranks := make(map[string][]int, len(paths))
+	for _, path := range paths {
+		for i := 1; i <= len(path); i++ {
+			if i == len(path) || path[i] == '/' {
+				ranks[path] = append(ranks[path], position(order, path[:i]))
+			}
+		}
+	}
+	slices.SortStableFunc(sorted, func(a, b string) int { return slices.Compare(ranks[a], ranks[b]) })
+	return sorted
+}
+
+func position(order []string, path string) int {
+	i := slices.IndexFunc(order, func(pattern string) bool {
+		want, got := strings.Split(pattern, "/"), strings.Split(path, "/")
+		return slices.EqualFunc(want, got, func(w, g string) bool { return w == g || w == "*" })
+	})
+	if i < 0 {
+		return len(order)
+	}
+	return i
+}
+
 var pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
 
 func (f *Field) MarkChanges(changes []Change) {

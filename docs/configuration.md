@@ -83,13 +83,49 @@ Open review_url or Inbox, inspect the account, destination and raw data,
 save edits separately and approve the current revision or reject it.
 Self-approval requires the same interactive authorization. Edits preserve
 the deadline. Correct missing information on blocked work where allowed.
-For configuration drift, review the change and submit a fresh proposal with
-a new ID. Changes to the account also require a new proposal.
+Such work stays in the Inbox until someone corrects or rejects it.
+After configuration drift nothing can be decided, so the action leaves the
+Inbox and remains in History as `blocked` until its deadline. Review the
+change and submit a fresh proposal with a new ID. Changes to the account also require a new proposal.
 
-Check History for decisions and Delivery for attempts. After exhaustion
-or suspension reconcile the outcome, restore the original binding and
-use authorized manual retry if appropriate. Delivery acknowledgment means
-the receiver accepted responsibility. It does not confirm completion.
+Check History for decisions, delivery attempts and execution. After
+exhaustion or suspension reconcile the outcome, restore the original binding
+and use **Retry delivery** in the action's history if appropriate. The button
+requires the retry grant.
+
+## Delivered and executed
+
+History shows the decision and the execution state separately. Filter by
+either one, for example decision `approved` with execution `failed`.
+
+| Execution state | Meaning |
+| --- | --- |
+| `queued`, `retrying` | Approved and waiting for an acknowledgment |
+| `delivered` | The webhook returned HTTP 200 or 201. Completion is not confirmed. |
+| `executed` | The executor reported `succeeded` for this revision |
+| `failed` | The executor reported `hard_fail`. This is final and cannot be retried. |
+| `overdue` | Delivered, but no result arrived before the configured timeout |
+| `exhausted`, `suspended` | Delivery stopped. An authorized operator can retry it. |
+| `unknown` | The content expired before delivery was acknowledged |
+
+Only Connections with [result reporting](#execution-results) can reach
+`executed`. Without it `delivered` is the last known state.
+
+## Order displayed fields
+
+By default the review lists payload fields alphabetically and editors in
+`edit_paths` order. Set `field_order` on an action to choose the order.
+
+```json
+{"field_order": ["/to", "/subject", "/body", "/items", "/items/*/name"]}
+```
+
+Entries are JSON Pointers into the pinned contract. Use `*` for every item of
+an array. Listed fields come first, the rest follow in the default order.
+The setting applies to the review detail, the editor, the comparison with
+revision 1 and the choice of inbox preview fields. Raw JSON stays unchanged.
+Order affects display only. After a restart it also applies to open proposals
+without invalidating them.
 
 ## Try a policy before enabling it
 

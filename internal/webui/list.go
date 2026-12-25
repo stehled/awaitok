@@ -25,26 +25,38 @@ const PageSize = 25
 
 // Groups contain counts only for authorized type, Connection and status combinations.
 type Group struct {
-	Type, Account, Status string
-	Count                 int
+	Type, Account, Status, Execution string
+	Count                            int
 }
+
+// HistoryPath also offers the execution filter.
+const HistoryPath = "/history"
 
 func NewList(path string, query url.Values, groups []Group) List {
 	l := List{Path: path}
 	params := url.Values{}
-	options := [3]map[string]bool{{}, {}, {}}
-	for i, key := range []string{"type", "account", "status"} {
-		f := Filter{Name: key, Label: []string{"Action type", "Account", "Status"}[i], Value: query.Get(key)}
+	filters := []Filter{{Name: "type", Label: "Action type"}, {Name: "account", Label: "Account"}, {Name: "status", Label: "Status"}}
+	if path == HistoryPath {
+		filters[2].Label = "Decision"
+		filters = append(filters, Filter{Name: "execution", Label: "Execution"})
+	}
+	options := make([]map[string]bool, len(filters))
+	for i, f := range filters {
+		options[i] = map[string]bool{}
+		f.Value = query.Get(f.Name)
 		if f.Value != "" {
-			params.Set(key, f.Value)
+			params.Set(f.Name, f.Value)
 			l.Filtered = true
 		}
 		l.Filters = append(l.Filters, f)
 	}
 	for _, group := range groups {
 		match := true
-		for i, value := range []string{group.Type, group.Account, group.Status} {
-			options[i][value] = true
+		for i, value := range []string{group.Type, group.Account, group.Status, group.Execution}[:len(filters)] {
+			// Undecided and rejected actions have no execution state.
+			if value != "" {
+				options[i][value] = true
+			}
 			if want := l.Filters[i].Value; want != "" && want != value {
 				match = false
 			}

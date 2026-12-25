@@ -264,6 +264,12 @@ CREATE TABLE IF NOT EXISTS audit (
  event TEXT NOT NULL, at INTEGER NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL,
  FOREIGN KEY(action_id, revision) REFERENCES revisions(action_id, revision)
 );
+-- Purged with either the payload or the audit event.
+CREATE TABLE IF NOT EXISTS execution_messages(
+ audit_id INTEGER PRIMARY KEY REFERENCES audit(id) ON DELETE CASCADE,
+ execution_id TEXT NOT NULL UNIQUE REFERENCES execution_rounds(execution_id) ON DELETE CASCADE,
+ message TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS delivery_attempts (
  id INTEGER PRIMARY KEY, action_id TEXT NOT NULL, revision INTEGER NOT NULL,
  started INTEGER NOT NULL, code INTEGER,
