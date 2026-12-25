@@ -16,7 +16,7 @@ before letting the notes service write it to the shared account.
 
 | I want to… | Start here | What to expect |
 | --- | --- | --- |
-| Run a container | [Compose](docker.md) | Build, bootstrap, validate and back up |
+| Run a container | [Compose](docker.md) | Pull, bootstrap, validate and update |
 | Use another identity provider | [JWT gateway](gateway.md) | Configure trusted assertions for each listener |
 | Check rules and import contracts | [Operator CLI](operator-cli.md) | Offline tests, optional HTTPS discovery and signed audit exports |
 | Tune delivery | [Webhook reliability](webhook.md#delivery-limits) | Concurrency, recovery probes, rotation and authenticated results |
@@ -40,7 +40,7 @@ before letting the notes service write it to the shared account.
    worker signs the approved bytes. The executor verifies them and records
    the note. Only 200 or 201 acknowledges delivery. The optional
    [execution result](webhook.md#execution-results) reports what happened afterward.
-4. **Investigate.** History explains the decision. Delivery shows attempts.
+4. **Investigate.** History shows the decision, delivery attempts and confirmed execution.
    A timeout can mean the note was written but the reply was lost.
    Reconcile the outcome before submitting a fresh proposal.
 

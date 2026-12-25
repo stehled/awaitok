@@ -44,7 +44,8 @@ required fields fail payload validation. All rules are evaluated.
 The first rule at equal priority supplies the recorded rule ID. Only reject
 can specify public_message. An edit always requires another manual review.
 Prohibitions are checked against the revised payload and original proposer's
-current roles. Treat agent-controlled fields as untrusted. Keep unrestricted
+current roles. An action blocked by an
+indeterminate reject waits in the Inbox for a correction or rejection. Treat agent-controlled fields as untrusted. Keep unrestricted
 email actions manual.
 
 A proposal containing [attachments](attachments.md) requires manual review even

@@ -172,7 +172,7 @@ func diagnostic(err error) string {
 	for _, category := range []string{
 		"invalid SENTRY_DSN", "worker panic", "cannot read ml-dsa-44 signing key", "cannot read ed25519 signing key", "hybrid keys require distinct IDs",
 		"unsupported signing algorithm", "duplicate JSON key", "tool name collision", "sha256 mismatch", "contract type mismatch",
-		"invalid edit path", "unknown role", "unknown action type", "unknown connection", "invalid destination", "invalid access",
+		"invalid edit path", "invalid field order path", "unknown role", "unknown action type", "unknown connection", "invalid destination", "invalid access",
 		"unsafe API key header", "approval requires identity or role", "invalid UTF-8", "cannot create deployment.json",
 	} {
 		if strings.Contains(message, category) {

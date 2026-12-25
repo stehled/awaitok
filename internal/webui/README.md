@@ -7,11 +7,12 @@ Without browser scripting the forms, filters, pagination, UTC timestamps
 and approval flow still work.
 
 - `templates/layouts/base.html` supplies the HTML shell and stylesheet links.
-- `templates/pages/` contains the six screens. Use a unique `page.*` name.
+- `templates/pages/` contains the four screens. Use a unique `page.*` name.
 - `templates/components/` holds reusable `component.*` templates.
 - `assets/css/` contains variables, base rules, components and review styles.
 - `models.go` defines the data exposed to templates. `fields.go` builds the
-  nested payload display from the pinned schema and stored values.
+  nested payload display from the pinned schema and stored values and applies
+  the configured [field order](../../docs/configuration.md#order-displayed-fields).
 
 The edit link opens a separate server-rendered view. The editor and
 decision form never appear together. Save creates a new revision. Discard
@@ -25,7 +26,7 @@ Pass only the data required by a screen. Render into a buffer before writing
 to the client so a failed template cannot return a partial approval form.
 
 Use `{{asset "css/base.css"}}` for asset URLs. Only approved public files
-belong under assets. Each CSS, JS and SVG file is served on the UI listener at a URL containing
+belong under assets. Each CSS, JS, SVG and PNG file is served on the UI listener at a URL containing
 its SHA-256 digest. The review gateway must forward /assets/ and supply
 the same UI authentication as for HTML pages. HTML is never cached. A proxy
 may cache the static bytes for one year. Templates have no HTTP route.
@@ -33,13 +34,18 @@ may cache the static bytes for one year. Templates have no HTTP route.
 After adding a new asset type or template directory, check embed.go, .dockerignore
 and the ParseFS patterns. Rebuild the binary after edits. Run
 `go test ./internal/webui ./cmd/awaitok` and `bash scripts/smoke-image.sh awaitok:local`
-after building the image with `docker compose build awaitok`.
+after building the image with
+`docker compose -f compose.yaml -f compose.build.yaml build awaitok`.
 
 ## Browser behavior and untrusted data
 
+`favicon.svg` is the tab icon and `app.svg` the full-bleed source for maskable
+and iOS icons. After editing either, regenerate the PNG files with
+`node scripts/browser/icons.mjs`.
+
 The manifest supports launching the online UI from a home screen. There is
-no service worker or offline approval queue. Alt+Shift+1, 2 and 3 open
-Inbox, History and Delivery outside editors and confirmations. The visible
+no service worker or offline approval queue. Alt+Shift+1 and 2 open
+Inbox and History outside editors and confirmations. The visible
 inbox checks for updates every 10 seconds when idle at the top of the list.
 The gateway should allow authenticated HEAD requests to the inbox.
 

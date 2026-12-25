@@ -40,8 +40,9 @@ export async function verify(trust: Trust, method: string, url: string,
   });
 }
 
+// The optional message is shown in History. Never include secrets.
 export function bearerResult(delivery: Delivery, url: string,
-  outcome: "succeeded" | "hard_fail" | "soft_fail"): Request {
+  outcome: "succeeded" | "hard_fail" | "soft_fail", message = ""): Request {
   const target = new URL(url);
   if (!["succeeded", "hard_fail", "soft_fail"].includes(outcome) ||
       !delivery.result_token || !delivery.execution_id ||
@@ -52,5 +53,6 @@ export function bearerResult(delivery: Delivery, url: string,
     "Content-Type": "application/json",
     "Authorization": "Bearer " + delivery.result_token,
     "AwaitOK-Execution-ID": delivery.execution_id,
-  }, body: JSON.stringify({ outcome }) });
+  }, body: JSON.stringify(message ?
+    { outcome, message: Array.from(message).slice(0, 1000).join("") } : { outcome }) });
 }

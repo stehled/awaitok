@@ -19,7 +19,6 @@ Define each action in a JSON Schema contract. AwaitOK exposes that schema to the
 From a checkout, run the disposable demo without credentials.
 
 ```sh
-docker compose build awaitok
 docker compose --profile demo up demo
 ```
 
@@ -28,13 +27,13 @@ is http://localhost:8080/mcp. Stop with Ctrl+C. All demo data is temporary.
 
 ## Run with Docker Compose
 
-[Build or load the image, initialize keys and start AwaitOK](docs/docker.md)
-using the included [compose.yaml](compose.yaml). Docker builds the Go
-binary from source. To inspect the configuration schema without a server:
+[Initialize keys and start AwaitOK](docs/docker.md) using the included
+[compose.yaml](compose.yaml). It pulls the image that GitHub Actions
+publishes to GHCR from `main`. A server needs no checkout. To inspect the
+configuration schema without a server:
 
 ```sh
-docker compose build awaitok
-docker run --rm --network none awaitok:local schema deployment > deployment.schema.json
+docker run --rm --network none ghcr.io/stehled/awaitok:dev schema deployment > deployment.schema.json
 ```
 
 Choose [Cloudflare Access](docs/operations.md) or a [JWT gateway](docs/gateway.md).

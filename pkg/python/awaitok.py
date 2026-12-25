@@ -21,8 +21,11 @@ def verify(trust, method, url, headers, body, *, binary="awaitok"):
     return json.loads(reply.stdout)
 
 
-def bearer_result(delivery, url, outcome):
-    """Build keyword arguments for an HTTP POST with redirects disabled."""
+def bearer_result(delivery, url, outcome, message=""):
+    """Build keyword arguments for an HTTP POST with redirects disabled.
+
+    The optional message is shown in History. Never include secrets.
+    """
     target = urlsplit(url)
     connection = delivery["envelope"]["connection_id"]
     if (outcome not in ("succeeded", "hard_fail", "soft_fail")
@@ -31,8 +34,11 @@ def bearer_result(delivery, url, outcome):
             or not target.hostname or target.username is not None
             or url != f"https://{target.netloc}/v1/results/{connection}"):
         raise ValueError("invalid result")
+    result = {"outcome": outcome}
+    if message:
+        result["message"] = message[:1000]
     return dict(url=url, headers={
         "Authorization": "Bearer " + delivery["result_token"],
         "AwaitOK-Execution-ID": delivery["execution_id"],
         "Content-Type": "application/json",
-    }, json={"outcome": outcome}, allow_redirects=False, timeout=5)
+    }, json=result, allow_redirects=False, timeout=5)

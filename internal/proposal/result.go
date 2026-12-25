@@ -22,16 +22,24 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		r.Body = http.MaxBytesReader(w, r.Body, 16384)
 		var result webhook.Envelope
-		var outcome, tokenHash string
+		var outcome, message, tokenHash string
 		actor := c.ExecutorAuth.Fingerprint
 		switch c.ExecutorAuth.Mode {
 		case "signature":
 			verifier := c.ExecutorAuth.Verifier
 			verifier.TargetURI = c.ResultURL
 			signed, _, err := verifier.Verify(r)
-			if err != nil || signed.ExecutionID == "" || signed.Type != "awaitok.result.v1" || signed.ConnectionID != id || len(signed.Files) != 0 || signed.ResultAccess.Token != "" || json.Unmarshal(signed.Payload, &outcome) != nil || !webhook.ValidOutcome(outcome) {
+			if err != nil || signed.ExecutionID == "" || signed.Type != "awaitok.result.v1" || signed.ConnectionID != id || len(signed.Files) != 0 || signed.ResultAccess.Token != "" {
+				w.WriteHeader(401)
+				return
+			}
+			// A bare string reports the outcome alone.
+			if json.Unmarshal(signed.Payload, &outcome) != nil {
+				outcome, message = parseResult(signed.Payload)
+			}
+			if !webhook.ValidOutcome(outcome) {
 				w.WriteHeader(401)
 				return
 			}
@@ -48,12 +56,13 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 			}
 			result.ExecutionID = r.Header.Get("AwaitOK-Execution-ID")
 			raw, err := io.ReadAll(r.Body)
-			var fields map[string]string
-			if err != nil || r.Header.Get("Content-Type") != "application/json" || catalog.CheckJSON(raw) != nil || json.Unmarshal(raw, &fields) != nil || len(fields) != 1 || !webhook.ValidOutcome(fields["outcome"]) {
+			if err == nil {
+				outcome, message = parseResult(raw)
+			}
+			if r.Header.Get("Content-Type") != "application/json" || !webhook.ValidOutcome(outcome) {
 				w.WriteHeader(400)
 				return
 			}
-			outcome = fields["outcome"]
 			actor = "bearer"
 		default:
 			http.NotFound(w, r)
@@ -121,8 +130,15 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 				_, err = tx.ExecContext(ctx, "INSERT INTO execution_results(action_id,revision,outcome) VALUES(?,?,?)", v.ID, v.Revision, outcome)
 			}
 		}
+		var event sql.Result
 		if err == nil {
-			_, err = tx.ExecContext(ctx, "INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,?,?,?,?)", v.ID, v.Revision, "execution_"+outcome, time.Now().UnixMilli(), "executor:"+id, actor)
+			event, err = tx.ExecContext(ctx, "INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,?,?,?,?)", v.ID, v.Revision, "execution_"+outcome, time.Now().UnixMilli(), "executor:"+id, actor)
+		}
+		if err == nil && message != "" {
+			var audit int64
+			if audit, err = event.LastInsertId(); err == nil {
+				_, err = tx.ExecContext(ctx, "INSERT INTO execution_messages(audit_id,execution_id,message) VALUES(?,?,?)", audit, result.ExecutionID, message)
+			}
 		}
 		if err != nil || tx.Commit() != nil {
 			w.WriteHeader(503)
@@ -131,6 +147,21 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 		w.WriteHeader(201)
 	})
 	return mux
+}
+
+// Accept exactly an outcome and an optional message. An invalid report
+// returns an empty outcome.
+func parseResult(raw []byte) (outcome, message string) {
+	var fields map[string]string
+	if catalog.CheckJSON(raw) != nil || json.Unmarshal(raw, &fields) != nil {
+		return "", ""
+	}
+	for name := range fields {
+		if name != "outcome" && name != "message" {
+			return "", ""
+		}
+	}
+	return fields["outcome"], webhook.ResultMessage(fields["message"])
 }
 
 // Only an authenticated assertion that no effect occurred may reopen

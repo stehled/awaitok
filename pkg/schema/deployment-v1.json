@@ -294,6 +294,15 @@
             "minItems": 0,
             "uniqueItems": true
           },
+          "field_order": {
+            "description": "Display order of payload fields during review. Use * for every item of an array.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^/([^~/]|~[01])+(/([^~/]|~[01])+)*$"
+            },
+            "uniqueItems": true
+          },
           "retention": {"$ref":"#/$defs/retention"},
           "approval": {
             "type": "object",

@@ -3,5 +3,5 @@ package webui
 
 import "embed"
 
-//go:embed templates/*/*.html assets/css/*.css assets/js/*.js assets/*.svg
+//go:embed templates/*/*.html assets/css/*.css assets/js/*.js assets/*.svg assets/*.png
 var resources embed.FS

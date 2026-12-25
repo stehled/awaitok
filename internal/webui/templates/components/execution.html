@@ -1,0 +1,23 @@
+{{define "component.execution"}}
+<section class="panel execution">
+  <h2>Execution</h2>
+  {{if eq .Execution "executed"}}<p>The executor confirmed that the action was carried out.</p>
+  {{else if eq .Execution "failed"}}<p class="warning">The webhook was delivered, but the executor reported a permanent failure. Delivering it again cannot change that result. Check the executor, then submit a new proposal.</p>
+  {{else if eq .Execution "overdue"}}<p class="warning">The webhook was delivered, but no execution result arrived in time. Check the executor before acting again.</p>
+  {{else if eq .Execution "delivered"}}<p>The executor accepted the webhook. {{if .ReportsResults}}Waiting for it to confirm execution.{{else}}This connection does not report execution results, so completion is not confirmed here.{{end}}</p>
+  {{else if eq .Execution "unknown"}}<p class="warning">{{if .Purged}}Content unavailable (purged).{{else}}Attachments expired.{{end}} Reconcile the unknown outcome before submitting a fresh proposal.</p>
+  {{else if eq .Execution "exhausted"}}<p class="warning">Delivery failed and retries stopped. The executor may already have acted. Check its records before retrying.</p>
+  {{else if eq .Execution "suspended"}}<p class="warning">Delivery is suspended because the approved configuration changed. The executor may already have acted.</p>
+  {{else}}<p>Not acknowledged by the executor yet.</p>{{end}}
+  {{with .Message}}<h3>Message from the executor</h3><blockquote class="note">{{.}}</blockquote>{{end}}
+  {{if .Next}}<p><time data-countdown="Retry" datetime="{{.Next}}">Next attempt scheduled for {{.Next}}</time></p>{{end}}
+  {{if .Changed}}<p>Restore the approved configuration to retry. For a different target, reconcile the previous outcome first, then submit a new proposal for fresh human approval.</p>{{end}}
+  {{if .CSRF}}
+    <p>A retry sends the original content to the original destination under the same delivery key.</p>
+    <form action="/history/{{.ID}}/retry" method="post">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button>Retry delivery</button>
+    </form>
+  {{end}}
+</section>
+{{end}}

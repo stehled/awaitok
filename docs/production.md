@@ -2,8 +2,8 @@
 
 ![Approval and delivery boundaries](assets/flow.svg)
 
-Start with [quick setup](../QUICKSTART.md). Only use a trusted image.
-Use a pinned release tag or digest, a single replica, local persistent
+Start with [quick setup](../QUICKSTART.md) or [install from GHCR](docker.md#install-from-ghcr).
+Only use a trusted image. Prefer a pinned release tag, sha tag or digest, a single replica, local persistent
 storage and a backup location outside the container.
 
 ## Before accepting proposals
@@ -36,7 +36,8 @@ a rejected request without credentials before enabling the Connection.
 ## Monitor outstanding executions
 
 For Connections that report results, configure a [result timeout](webhook.md#missing-results).
-Alert on `awaitok_executions_overdue > 0` and filter Delivery by `overdue`.
+Alert on `awaitok_executions_overdue > 0` and filter History by
+execution state `overdue`.
 History shows revisions, decisions, delivery attempts and reported outcomes
 in chronological order. Confirm the executor state before deciding how to
 recover. The alert itself never authorizes another execution.
@@ -70,11 +71,11 @@ Allow at least 30 seconds for the bounded drain and database close.
    `docker compose exec -T awaitok /awaitok backup --output /backups/before-upgrade.db`
    requires an unused filename.
 2. Review release notes and compare Compose files. Change AWAITOK_IMAGE
-   in .env to a published tag such as ghcr.io/stehled/awaitok:0.1.0 once
-   available. Run `docker compose pull awaitok`. For offline upgrades
+   in .env to the new [published tag](docker.md#image-tags), or keep `dev` to
+   follow `main`. Run `docker compose pull`. For offline upgrades
    load the new archive separately and set its exact local image tag.
 3. Run validate with the new image, then
-   `docker compose up -d --no-build --wait awaitok`. Recreate any sidecar
+   `docker compose up -d --wait`. Recreate any sidecar
    sharing the old namespace. Review logs, probes and delivery history.
 4. On failure stop the service. Restore the matching configuration and
    pre-upgrade snapshot in a clean data directory, pin the previous image

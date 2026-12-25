@@ -1,5 +1,7 @@
+# Needs only this file and the installation directory, no source checkout.
+# To build from a checkout add compose.build.yaml.
 x-base: &base
-  image: ${AWAITOK_IMAGE:-awaitok:local}
+  image: ${AWAITOK_IMAGE:-ghcr.io/stehled/awaitok:dev}
   user: "${AWAITOK_UID:-65532}:${AWAITOK_GID:-65532}"
   read_only: true
   cap_drop: [ALL]
@@ -8,10 +10,6 @@ x-base: &base
 services:
   awaitok:
     <<: *base
-    build:
-      context: .
-      args:
-        VERSION: ${AWAITOK_VERSION:-dev}
     command: ["serve", "/install/config/deployment.json"]
     stop_grace_period: 30s
     environment:

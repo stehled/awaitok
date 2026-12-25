@@ -110,10 +110,10 @@ func checkExecutionResult(t *testing.T, outcome string) {
 		t.Fatal(err)
 	}
 	h := s.Results(d)
-	send := func(id, outcome string, want int) {
+	send := func(id, outcome string, want int, message ...string) {
 		t.Helper()
 		signer := webhook.Signer{Profile: webhook.Ed25519, Ed25519KeyID: id, Ed25519Key: sk}
-		r, err := signer.NewResultRequest(ctx, c.ResultURL, v.Envelope, outcome, now)
+		r, err := signer.NewResultRequest(ctx, c.ResultURL, v.Envelope, outcome, now, message...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +179,11 @@ func checkExecutionResult(t *testing.T, outcome string) {
 		}
 	}
 	if outcome == "failed" {
-		send("old", "hard_fail", 201)
+		send("old", "hard_fail", 201, "Card declined")
+		var note string
+		if err = s.db.QueryRow("SELECT m.message FROM execution_messages m JOIN audit a ON a.id=m.audit_id WHERE a.event='execution_failed'").Scan(&note); err != nil || note != "Card declined" {
+			t.Fatal(note, err)
+		}
 		send("old", "soft_fail", 409)
 	} else {
 		send("old", outcome, 201)

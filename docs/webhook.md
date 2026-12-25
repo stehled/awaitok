@@ -162,7 +162,7 @@ time. Token validity starts at signing. The timer starts at HTTP 200 or
 
 Each acknowledged execution keeps its deadline across restarts. On the
 first sweep past the deadline, AwaitOK records `execution_overdue`, shows
-`overdue` in Delivery and counts the execution in `awaitok_executions_overdue`.
+`overdue` in History and counts the execution in `awaitok_executions_overdue`.
 Subscribe to `execution.overdue` for an alert. The original delivery remains
 acknowledged. No retry, token refresh or terminal outcome follows from time
 alone. A valid late callback clears the alert. A subsequent acknowledged
@@ -260,11 +260,37 @@ req, err := executorSigner.NewResultRequest(ctx, resultURL, original, "succeeded
 The request uses the webhook signature format and the original delivery
 key. The JSON envelope has type `awaitok.result.v1`, destination equal to
 the callback URL, the original action ID, revision, Connection ID and
-configuration digest, and a string outcome as payload. The body limit is 8192 bytes. No file token is sent.
+configuration digest, and a string outcome as payload, or an object when it includes a
+[message](#explain-a-result). The body limit is 16384 bytes. No file token is sent.
+
+### Explain a result
+
+Add an optional message to tell reviewers what went wrong. It works with
+every outcome and in both modes.
+
+```json
+{"outcome":"hard_fail","message":"Card declined by the bank"}
+```
+
+```go
+req, err := original.NewBearerResultRequest(ctx, resultURL, "hard_fail", time.Now(), "Card declined by the bank")
+req, err = executorSigner.NewResultRequest(ctx, resultURL, original, "hard_fail", time.Now(), "Card declined by the bank")
+```
+
+A signed callback carries the same object as its payload. Without a message
+the payload stays a plain string. Upgrade AwaitOK before executors start
+sending messages, because older versions reject them.
+
+History shows the message as plain text next to the result. AwaitOK removes
+control characters and shortens it to 1000 characters. Never include
+credentials or raw stack traces. Only users with the history grant can read
+it. It does not appear in `get_action`, notifications, logs or audit exports.
+It is deleted with the payload, or with its audit event if that expires first.
 
 ### Callback responses
 
-For either mode, the first outcome for an execution ID returns 201. An identical outcome returns 200. A
+For either mode, the first outcome for an execution ID returns 201. An identical outcome returns 200 and
+keeps the first message. A
 conflicting outcome or a callback before delivery is recorded returns 409.
 Retry an early report with bounded backoff, then reconcile persistent
 conflicts. Invalid signatures return 401. Stale bindings, purged actions
@@ -272,7 +298,7 @@ and wrong revisions return 404. Report before payload retention expires.
 A changed result URL or executor key requires reviewing the new binding.
 
 Configure [workflow notifications](notifications.md#resume-an-agent-workflow) to alert a runner when the outcome arrives.
-The delivery detail and the owner's `get_action` expose the outcome.
+The action history and the owner's `get_action` expose the outcome.
 `delivery_status` stays `delivered` even when `execution_status` is `failed`.
 If the latter is absent, no terminal report has been recorded.
 

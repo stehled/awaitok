@@ -2,7 +2,8 @@
 
 Use Docker Compose v2 on Linux or Docker Desktop on macOS. Run as a
 non-root user. No Go installation, repository checkout or registry login
-is required for a downloaded bundle.
+is required for a downloaded bundle. To pull the image from GHCR instead, see
+[Docker and Compose](https://github.com/stehled/awaitok/blob/main/docs/docker.md#install-from-ghcr).
 
 ![Proposal, review and delivery](docs/assets/flow.svg)
 

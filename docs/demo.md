@@ -2,9 +2,9 @@
 
 ![Proposal, review and delivery](assets/flow.svg)
 
-Use the first step of [quick setup](../QUICKSTART.md) or build from
-the source checkout with `docker compose build awaitok`. Start **only**
-the demo service.
+Use the first step of [quick setup](../QUICKSTART.md) or the
+[Compose file](docker.md#install-from-ghcr) with the published image. Start
+**only** the demo service.
 
 ```sh
 docker compose --profile demo up demo

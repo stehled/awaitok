@@ -1,0 +1,9 @@
+# Build the image from a checkout:
+# docker compose -f compose.yaml -f compose.build.yaml build awaitok
+services:
+  awaitok:
+    image: ${AWAITOK_IMAGE:-awaitok:local}
+    build:
+      context: .
+      args:
+        VERSION: ${AWAITOK_VERSION:-dev}

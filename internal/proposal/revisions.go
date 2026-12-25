@@ -53,6 +53,7 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 	payload := data.(map[string]any)
 	if a.SHA256 == v.Envelope.ContractSHA256 {
 		page.Fields = webui.Describe("", a.Validator, payload)
+		page.Fields.Sort(a.FieldOrder)
 		page.Title = a.Validator.Title
 		if page.Title == "" {
 			page.Title = a.Definition.Description
@@ -60,6 +61,7 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 	} else {
 		page.Fields = webui.Describe("", nil, payload)
 	}
+	editPaths := webui.SortPaths(a.EditPaths, a.FieldOrder)
 	var raw bytes.Buffer
 	json.Indent(&raw, v.Envelope.Payload, "", "  ")
 	page.Raw = raw.String()
@@ -76,7 +78,7 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 		if err != nil {
 			return err
 		}
-		for _, path := range a.EditPaths {
+		for _, path := range editPaths {
 			before, after := literal(first.(map[string]any), path), literal(payload, path)
 			if before != after {
 				page.Changes = append(page.Changes, webui.Change{Path: path, Before: before, After: after})
@@ -96,7 +98,7 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 				page.Removable = append(page.Removable, v.Envelope.Files[i])
 			}
 		}
-		for _, path := range a.EditPaths {
+		for _, path := range editPaths {
 			value, ok, set := catalog.FieldAt(payload, path)
 			if filePaths[path] || set == nil || container(value) {
 				continue

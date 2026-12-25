@@ -57,6 +57,7 @@ type Action struct {
 	Connections            []string
 	Grants                 map[string][]string
 	EditPaths              []string `json:"edit_paths"`
+	FieldOrder             []string `json:"field_order,omitempty"`
 	ApprovalTTLSeconds     int      `json:"approval_ttl_seconds"`
 	MaxAttempts            int      `json:"max_attempts"`
 	InitialBackoffSeconds  int      `json:"initial_backoff_seconds"`
@@ -152,6 +153,18 @@ func Load(path string) (*Deployment, error) {
 		for _, pointer := range a.EditPaths {
 			if a.SchemaAt(pointer) == nil {
 				return nil, fmt.Errorf("%s: invalid edit path %q", a.Type, pointer)
+			}
+		}
+		for _, pointer := range a.FieldOrder {
+			// "*" stands for every item of an array.
+			tokens := strings.Split(pointer, "/")
+			for i, token := range tokens {
+				if token == "*" {
+					tokens[i] = "0"
+				}
+			}
+			if a.SchemaAt(strings.Join(tokens, "/")) == nil {
+				return nil, fmt.Errorf("%s: invalid field order path %q", a.Type, pointer)
 			}
 		}
 	}
