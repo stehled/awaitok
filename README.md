@@ -14,7 +14,7 @@ Define each action in a JSON Schema contract. AwaitOK exposes that schema to the
 
 ## Quick setup
 
-[Download and install a build](QUICKSTART.md) · [Try the isolated demo](docs/demo.md) · [Production deployment](docs/production.md) · [Kubernetes](examples/kubernetes/README.md) · [Build & Release](https://github.com/stehled/awaitok/actions/workflows/release.yml)
+[Install from GHCR](docs/docker.md#install-from-ghcr) · [Install a downloaded bundle](QUICKSTART.md) · [Try the isolated demo](docs/demo.md) · [Production deployment](docs/production.md) · [Kubernetes](examples/kubernetes/README.md) · [Build & Release](https://github.com/stehled/awaitok/actions/workflows/release.yml)
 
 From a checkout, run the disposable demo without credentials.
 

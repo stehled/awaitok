@@ -20,10 +20,6 @@ docker compose up -d --wait
 docker compose logs awaitok
 ```
 
-GitHub creates a new package as private. Either make it public in the package
-settings or run `docker login ghcr.io` on the server with a token limited to
-`read:packages`.
-
 ## Update
 
 [Back up](backup.md) first, then
@@ -41,20 +37,24 @@ and publishes images for amd64 and arm64.
 | --- | --- | --- |
 | `dev` | With every successful build of `main` | Automatically |
 | `sha-<12 hex digits>` | Never | Automatically with `dev` |
-| `0.1.0` | Never | By a manual run with a version |
-| `0.1`, `latest` | With releases | By a manual run |
+| `<major>.<minor>.<patch>` | Never | When a versioned image is published |
+| `<major>.<minor>` | With stable releases in that series | When a stable image is published |
+| `latest` | Only when explicitly selected | Optional for stable releases |
 
-Pin a version or sha tag in `.env` to choose when a server changes. Compose
-defaults to `dev`.
+Compose defaults to `dev`. To control upgrades, set `AWAITOK_IMAGE` in
+`.env` to a published commit tag or a digest. To find the current multi-platform
+digest, run `docker buildx imagetools inspect ghcr.io/stehled/awaitok:dev`
+and append the full top-level `Digest` value (including `sha256:`) to
+`ghcr.io/stehled/awaitok@`.
 
 ## Build from a checkout
 
 ```sh
-docker compose -f compose.yaml -f compose.build.yaml build awaitok
 export AWAITOK_IMAGE=awaitok:local
+docker compose -f compose.yaml -f compose.build.yaml build awaitok
 ```
 
-The other commands then use the local image.
+Run setup and start the service in the same shell. Skip `docker compose pull` for this local build.
 
 ## Container layout
 

@@ -12,7 +12,7 @@ is required for a downloaded bundle. To pull the image from GHCR instead, see
 Choose linux-amd64 for x86-64 or linux-arm64 for Apple Silicon and ARM64.
 Use `docker version --format '{{.Server.Arch}}'` to check the Docker host.
 Download the matching .tar and .tar.sha256 from a published release or
-unzip the artifact from a successful GitHub Actions run. Use a trusted
+unzip the matching artifact from a successful [Build & Release run](https://github.com/stehled/awaitok/actions/workflows/release.yml). Use a trusted
 source. Checksums detect corruption. For a published release, also download the
 matching .tar.sigstore.json file and verify the archive with Cosign before
 extracting it. Set archive to the downloaded .tar filename.
