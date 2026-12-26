@@ -139,7 +139,11 @@ func restoreEdit(page *webui.Action, form url.Values, fields []fieldError) {
 	}
 }
 
-func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a catalog.Action, roles []string, form url.Values) ([]fieldError, error) {
+func normalizeLines(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
+
+func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a catalog.Action, roles []string, form url.Values, changes bindingChanges) ([]fieldError, error) {
 	data, err := jsonschema.UnmarshalJSON(bytes.NewReader(v.Envelope.Payload))
 	if err != nil {
 		return nil, err
@@ -148,6 +152,14 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 	before, err := a.FileRefs(payload)
 	if err != nil {
 		return nil, err
+	}
+	for path, value := range changes.literals {
+		key := strings.TrimPrefix(path, "/")
+		if value == nil {
+			delete(payload, key)
+		} else {
+			payload[key] = *value
+		}
 	}
 	remaining := len(form) - 4
 	for _, path := range a.EditPaths {
@@ -163,9 +175,8 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 
 		if old, str := value.(string); str {
 			// Browsers submit line breaks as CRLF. Preserve unchanged source bytes.
-			normalize := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n") }
-			if normalize(values[0]) != normalize(old) {
-				set(normalize(values[0]))
+			if normalizeLines(values[0]) != normalizeLines(old) {
+				set(normalizeLines(values[0]))
 			}
 		} else {
 			raw := []byte(values[0])
@@ -235,6 +246,10 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 		return nil, err
 	}
 	if bytes.Equal(e.Payload, v.Envelope.Payload) {
+		// A text-only edit advances the Workflow revision, not the unchanged Action.
+		if changes.changed {
+			return nil, nil
+		}
 		return []fieldError{{"", "No changes to save"}}, nil
 	}
 	e.Revision++
@@ -252,7 +267,7 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 	if _, err := tx.ExecContext(ctx, "INSERT INTO revisions(action_id,revision,envelope,hash) VALUES(?,?,?,?)", v.ID, e.Revision, body, digest(body)); err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE actions SET status='pending', current_revision=? WHERE id=?", e.Revision, v.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE actions SET status=CASE WHEN status='waiting' THEN status ELSE 'pending' END, current_revision=? WHERE id=?", e.Revision, v.ID); err != nil {
 		return nil, err
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,'edited',?,?,?)", v.ID, e.Revision, now, p.Issuer, p.Subject)

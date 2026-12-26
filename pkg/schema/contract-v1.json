@@ -16,6 +16,11 @@
       "type": "string",
       "minLength": 1
     },
+    "outputSchema": {
+      "$ref": "#/$defs/node",
+      "properties": { "type": { "const": "object" } },
+      "required": ["type"]
+    },
     "inputSchema": {
       "$ref": "#/$defs/node",
       "properties": {
@@ -122,6 +127,7 @@
           "minItems": 1,
           "uniqueItems": true
         },
+        "x-awaitok-bindable": { "type": "boolean" },
         "x-awaitok-file": {
           "type": "object",
           "additionalProperties": false,

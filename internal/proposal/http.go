@@ -61,6 +61,7 @@ func Handler(d *catalog.Deployment, s *Store, reports *activity.Reporter, verify
 				return next(ctx, method, req)
 			}
 		})
+		s.workflowTools(server, d, p, authorized)
 		s.fileTools(server, d, p, authorized)
 		server.AddTool(&mcp.Tool{
 			Name:        "get_action",
@@ -74,6 +75,9 @@ func Handler(d *catalog.Deployment, s *Store, reports *activity.Reporter, verify
 				return failure("invalid action_id"), nil
 			}
 			value, err := s.lookup(ctx, p, id)
+			if err == nil {
+				value.Output, err = published(ctx, s.db, d, p, id)
+			}
 			if err != nil {
 				return failure("action unavailable"), nil
 			}

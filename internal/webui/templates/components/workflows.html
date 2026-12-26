@@ -1,0 +1,15 @@
+{{define "component.workflows"}}
+{{if .Workflows}}
+<div class="row heading"><h2>Workflows · {{.WorkflowTotal}}</h2></div>
+{{range .Workflows}}
+<a class="entry" href="/workflows/{{.ID}}{{if .Step}}#step-{{.Step}}{{end}}">
+  <span class="identity"><strong><bdi>{{or .Title "Workflow"}}</bdi>{{if .Step}} · {{.Step}}{{end}}</strong><span>By <bdi title="{{.Issuer}} · {{.Proposer}}">{{or .Alias .Proposer}}</bdi> · Revision {{.Revision}}</span></span>
+  <span class="state" data-state="{{.Status}}">{{.Status}}</span>
+  {{template "component.due" .}}
+  {{template "icon" "next"}}
+</a>
+{{end}}
+{{end}}
+{{if .WorkflowPrevious}}<a href="{{.WorkflowPrevious}}">Previous workflows</a>{{end}}
+{{if .WorkflowNext}}<a href="{{.WorkflowNext}}">More workflows</a>{{end}}
+{{end}}

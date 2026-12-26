@@ -31,6 +31,7 @@ func binding(a catalog.Action, id string, c catalog.Connection) (webhook.Envelop
 	a.Connections = []string{id}
 	// Storage policy and display order do not change the approved operation.
 	a.Retention, a.FieldOrder = catalog.Retention{}, nil
+	a.Workflow = catalog.WorkflowPolicy{} // Workflow policy is bound to the plan.
 	parts := []any{a, e}
 	if c.Files.Enabled {
 		parts = append(parts, c.Files, c.Files.Origin)
@@ -80,6 +81,9 @@ func actionsByType(d *catalog.Deployment) map[string]catalog.Action {
 // BlockStale runs before listeners open. A restored configuration must not
 // revive a revision that has already lost its binding.
 func (s *Store) BlockStale(d *catalog.Deployment) error {
+	if err := s.reconcileWorkflows(d); err != nil {
+		return err
+	}
 	actions := actionsByType(d)
 	rows, err := s.db.Query(`SELECT id FROM actions WHERE status IN ('pending','blocked')
  UNION ALL SELECT action_id FROM outbox WHERE delivery_status IN ('queued','retrying','exhausted')`)

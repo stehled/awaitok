@@ -51,6 +51,23 @@ remain external. The UI, init templates and schemas ship in the executable.
    Other outcomes retry with jitter and the same delivery key. The executor
    must deduplicate even if an earlier response was lost.
 
+## Workflow settings
+
+The [workflow guide](workflows.md) covers the MCP tools and the
+[invoice deployment](../examples/workflow/deployment.json) shows all four settings together.
+
+| Setting | Scope | Effect |
+| --- | --- | --- |
+| `workflow_actions` | Deployment | Enable eligible action types for workflow steps. An empty list disables workflow tools. |
+| `workflow_transfers` | Deployment | Allow a particular output field and account to supply a particular input field and account. |
+| `published_outputs` | Deployment | Expose selected scalar results to the authorized original proposer. |
+| `workflow.checkpoint` | Action | Set the minimum review policy to `none`, `after_resolution` or `always`. |
+
+A step may request a stricter [checkpoint](workflows.md#checkpoints).
+Set `after_resolution` on an email action to require review when it uses
+a generated subject or attachment. Grant reviewers history and approval
+rights on every step and file read access on the receiving account and action.
+
 ## Policy and workflow
 
 See [operators and precedence](rules.md). An empty rules array requires manual review. For example, to prohibit a

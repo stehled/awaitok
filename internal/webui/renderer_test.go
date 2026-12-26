@@ -41,6 +41,7 @@ func TestEmbeddedPages(t *testing.T) {
 	}{
 		{InboxPage, List{Items: []Entry{{Item: item, AccountID: "demo"}}, Demo: true}, "Create sample proposal"},
 		{ActionPage, action, "Changes since revision 1"},
+		{"page.workflow", WorkflowPage{Item: Item{Status: "pending"}, Steps: []WorkflowStepPage{{Name: "note", Action: action}}}, `class="panel payload"`},
 		{ActionPage, Action{Item: item, Confirmation: "nonce", CSRF: "csrf"}, "Confirm approval"},
 		{HistoryPage, List{Items: []Entry{{Item: item}}}, "/history/abc"},
 		{HistoryDetailPage, op, "&lt;script&gt;"},

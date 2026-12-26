@@ -68,7 +68,12 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, d *catalog.Deploy
 	var p catalog.Principal
 	err := s.db.QueryRowContext(ctx, `SELECT size,mime,issuer,subject FROM uploads WHERE id=? AND token_hash=? AND sha='' AND expires>?`, id, token, time.Now().Unix()).Scan(&size, &kind, &p.Issuer, &p.Subject)
 	f := d.Files
-	if err != nil || !d.CanUpload(p) || size > f.Upload.Max || !slices.Contains(f.Types, kind) {
+	allowed := d.CanUpload(p)
+	if err == nil && p.Issuer == "" {
+		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM output_files f JOIN execution_rounds x USING(execution_id)
+ JOIN actions a ON a.id=x.action_id WHERE f.file_id=? AND x.outcome IS NULL AND a.connection_id=? AND a.purged=0)`, id, p.Subject).Scan(&allowed)
+	}
+	if err != nil || !allowed || size > f.Upload.Max || !slices.Contains(f.Types, kind) {
 		http.NotFound(w, r)
 		return
 	}

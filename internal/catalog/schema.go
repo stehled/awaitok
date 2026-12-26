@@ -13,6 +13,7 @@ type Contract struct {
 	Version           int
 	Type, Description string
 	InputSchema       json.RawMessage
+	OutputSchema      json.RawMessage `json:"outputSchema,omitempty"`
 }
 
 type offline struct{}
@@ -71,6 +72,9 @@ func InspectContract(raw []byte) (Contract, error) {
 		return c, err
 	}
 	_, err := compile(c.InputSchema)
+	if err == nil && len(c.OutputSchema) > 0 {
+		_, err = compile(c.OutputSchema)
+	}
 	return c, err
 }
 

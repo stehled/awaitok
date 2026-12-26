@@ -9,6 +9,7 @@ done
 for config in accounts files results; do
   "$cli" validate "examples/config/$config.json"
 done
+"$cli" validate examples/workflow/deployment.json
 "$cli" test-rules --config examples/config/accounts.json examples/rules
 "$cli" evaluate --config examples/config/accounts.json --type note.create --role operator --payload examples/local/note.json
 cmp internal/catalog/example/note.create.json examples/config/note.create.json

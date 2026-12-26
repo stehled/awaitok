@@ -154,6 +154,29 @@ The browser sends a POST with the revision, hash and CSRF token. The server chec
 
 See [the rule reference](https://github.com/stehled/awaitok/blob/main/docs/rules.md) and [the review transaction](https://github.com/stehled/awaitok/blob/main/internal/proposal/review.go).
 
+### Approving a plan before a value exists
+
+An invoice number exists only after the billing system commits the invoice. The [invoice example](../examples/workflow/README.md) lets a reviewer approve the billing account, customer, amount, email recipient and source of the attachment before that happens. A second decision can cover the actual PDF and subject.
+
+```mermaid
+flowchart TD
+    A[Review workflow revision] --> B[Create invoice]
+    B -->|Authenticated success| C[Validate number and PDF]
+    C --> D[Resolve and validate email]
+    D --> E{Review final email}
+    E -->|Approve| F[Send email]
+    E -->|Reject or expire| G[Stop remaining work]
+    F -->|Authenticated success| H[Send chat message]
+```
+
+The proposer submits a dependency graph through `propose_workflow`. The reviewed revision binds the dependencies, accounts, fixed inputs, output references and checkpoint policies. The reviewer can edit permitted fields and choose permitted references before approval. Saving changes creates a new revision. Approval rules cannot automatically release a workflow.
+
+AwaitOK waits for authenticated success from every direct dependency. It checks the producer's `outputSchema` and allows only configured transfers between specific action types, accounts and field paths. AwaitOK copies a typed value, joins literal text and references, or builds an attachment manifest. It never evaluates output as an expression. A value that looks like another placeholder remains literal. The receiving executor must still handle values as untrusted data and keep them separate from executable commands.
+
+AwaitOK validates the resolved payload against the receiving contract and checks prohibitions again. An invalid input pauses the workflow. With a [checkpoint](workflows.md#checkpoints), AwaitOK stores the resolved revision and waits for approval before queuing delivery. The decision binds the reviewer to that step, revision, digest and deadline. Independent branches can proceed. Rejecting a checkpoint or letting it expire stops remaining work. An invoice already created still exists.
+
+The executor receives the same signed action as it would outside a workflow. It reports its own outcome and declared outputs. AwaitOK controls scheduling, retries and release of dependent steps even if the agent disconnects. An external runner listening for notifications is optional.
+
 ## 4. Authentication and authorization
 
 AwaitOK separates agent and browser sessions by hostname, listener and token audience. The same person can use both through separate logins.
@@ -292,7 +315,7 @@ The result endpoint enforces the locally selected authentication mode.
 - **Bearer.** AwaitOK signs a separate token and expiry into the outbound headers. SQLite stores its hash. The token authorizes a result for one execution on the selected Connection. A file download token cannot report a result.
 - **Signature.** The executor signs its callback with its own key. The deployment can set `require_signed_results` to reject bearer reporting at startup. Connections without result reporting can still acknowledge receipt normally.
 
-An identical authenticated report is idempotent while its credentials and binding remain valid. A conflicting report returns HTTP 409. Workflow notifications are unsigned. The runner must authenticate to AwaitOK and check the current status before continuing.
+An identical authenticated report is idempotent while its credentials and binding remain valid. A conflicting report returns HTTP 409. Notifications to external workflow runners are unsigned. The runner must authenticate to AwaitOK and check the current status before continuing.
 
 ### Destination isolation
 

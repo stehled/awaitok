@@ -26,8 +26,11 @@ type Management struct {
 	Metrics bool
 }
 type Deployment struct {
-	RequireSignedResults bool   `json:"require_signed_results"`
-	ResultListen         string `json:"result_listen"`
+	PublishedOutputs     []Endpoint `json:"published_outputs,omitempty"`
+	WorkflowTransfers    []Transfer `json:"workflow_transfers,omitempty"`
+	WorkflowActions      []string   `json:"workflow_actions,omitempty"`
+	RequireSignedResults bool       `json:"require_signed_results"`
+	ResultListen         string     `json:"result_listen"`
 	Files                FileSettings
 	Management           Management
 	Retention            Retention
@@ -49,11 +52,19 @@ type Approval struct {
 	RequireConfirmation bool `json:"require_confirmation"`
 }
 
+type WorkflowPolicy struct {
+	Checkpoint string `json:"checkpoint,omitempty"`
+}
+
 type Action struct {
-	FileSchema             *fileNode `json:"-"`
-	Retention              Retention `json:"retention,omitzero"`
-	Rules                  []Rule    `json:"rules,omitempty"`
-	Approval               Approval  `json:"approval,omitzero"`
+	Workflow               WorkflowPolicy       `json:"workflow,omitzero"`
+	OutputValidator        *jsonschema.Schema   `json:"-"`
+	Inputs                 map[string]FieldSpec `json:"-"`
+	Outputs                map[string]FieldSpec `json:"-"`
+	FileSchema             *fileNode            `json:"-"`
+	Retention              Retention            `json:"retention,omitzero"`
+	Rules                  []Rule               `json:"rules,omitempty"`
+	Approval               Approval             `json:"approval,omitzero"`
 	Connections            []string
 	Grants                 map[string][]string
 	EditPaths              []string `json:"edit_paths"`
@@ -144,6 +155,9 @@ func Load(path string) (*Deployment, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", a.Contract, err)
 		}
+		if err := a.loadOutputs(&d); err != nil {
+			return nil, fmt.Errorf("%s: %w", a.Type, err)
+		}
 		if err := a.loadFiles(&d); err != nil {
 			return nil, fmt.Errorf("%s: %w", a.Type, err)
 		}
@@ -169,6 +183,12 @@ func Load(path string) (*Deployment, error) {
 		}
 	}
 	if err := d.validateNotifications(); err != nil {
+		return nil, err
+	}
+	if err := d.validateTransfers(); err != nil {
+		return nil, err
+	}
+	if err := d.validateWorkflowActions(); err != nil {
 		return nil, err
 	}
 	return &d, nil

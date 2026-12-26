@@ -1,0 +1,56 @@
+{
+  "title": "Invoice for a demo customer",
+  "request_id": "invoice-demo-1",
+  "steps": [
+    {
+      "id": "invoice",
+      "action": "invoice.create",
+      "connection": "billing",
+      "payload": {
+        "customer": "Demo Customer",
+        "amount_czk": 18000
+      }
+    },
+    {
+      "id": "email",
+      "action": "email.send",
+      "connection": "office",
+      "payload": {
+        "to": "demo@example.org",
+        "body": "Please find your invoice attached."
+      },
+      "depends_on": [
+        "invoice"
+      ],
+      "bindings": {
+        "/subject": {
+          "concat": [
+            "Invoice ",
+            {
+              "step": "invoice",
+              "path": "/number"
+            }
+          ]
+        },
+        "/files": [
+          {
+            "step": "invoice",
+            "path": "/pdf"
+          }
+        ]
+      }
+    },
+    {
+      "id": "message",
+      "action": "chat.send",
+      "connection": "chat",
+      "payload": {
+        "to": "demo-recipient",
+        "body": "Your invoice was sent by email."
+      },
+      "depends_on": [
+        "email"
+      ]
+    }
+  ]
+}

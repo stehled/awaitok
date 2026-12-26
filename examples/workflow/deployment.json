@@ -1,0 +1,328 @@
+{
+  "version": 1,
+  "signing_key_file": "/run/secrets/awaitok-ml-dsa-44",
+  "roles": {
+    "operator": [
+      {
+        "issuer": "https://your-team.cloudflareaccess.com",
+        "subject": "demo"
+      }
+    ],
+    "reviewer": [
+      {
+        "issuer": "https://your-team.cloudflareaccess.com",
+        "subject": "manager-demo"
+      }
+    ]
+  },
+  "access": {
+    "issuer": "https://your-team.cloudflareaccess.com",
+    "keys": {},
+    "mcp": {
+      "host": "mcp.example.org",
+      "listen": "127.0.0.1:8080",
+      "audience": "replace-mcp-aud"
+    },
+    "ui": {
+      "host": "ui.example.org",
+      "listen": "127.0.0.1:8081",
+      "audience": "replace-ui-aud"
+    }
+  },
+  "connections": {
+    "billing": {
+      "label": "Billing",
+      "destination": "https://billing.example.org/hooks/job",
+      "external_account_id": "billing",
+      "auth": {
+        "mode": "signature"
+      },
+      "grants": {
+        "use": [
+          "operator"
+        ],
+        "approve": [
+          "operator"
+        ],
+        "history": [
+          "operator"
+        ],
+        "retry": [
+          "operator"
+        ]
+      },
+      "result_url": "https://results.example.org/v1/results/billing",
+      "executor_auth": {
+        "mode": "bearer"
+      },
+      "result_token_ttl_seconds": 3600,
+      "result_timeout_seconds": 900,
+      "delivery": {
+        "max_in_flight": 2,
+        "failure_threshold": 5,
+        "cooldown_seconds": 30
+      }
+    },
+    "office": {
+      "label": "Office",
+      "destination": "https://office.example.org/hooks/job",
+      "external_account_id": "office",
+      "auth": {
+        "mode": "signature"
+      },
+      "grants": {
+        "use": [
+          "operator"
+        ],
+        "approve": [
+          "operator"
+        ],
+        "history": [
+          "operator"
+        ],
+        "retry": [
+          "operator"
+        ],
+        "read_files": [
+          "operator"
+        ]
+      },
+      "result_url": "https://results.example.org/v1/results/office",
+      "executor_auth": {
+        "mode": "bearer"
+      },
+      "result_token_ttl_seconds": 3600,
+      "result_timeout_seconds": 900,
+      "delivery": {
+        "max_in_flight": 2,
+        "failure_threshold": 5,
+        "cooldown_seconds": 30
+      },
+      "files": {
+        "enabled": true,
+        "max_files": 3,
+        "max_total_bytes": 3145728,
+        "download_token_ttl_seconds": 900
+      }
+    },
+    "chat": {
+      "label": "Chat",
+      "destination": "https://chat.example.org/hooks/job",
+      "external_account_id": "chat",
+      "auth": {
+        "mode": "signature"
+      },
+      "grants": {
+        "use": [
+          "operator"
+        ],
+        "approve": [
+          "operator"
+        ],
+        "history": [
+          "operator"
+        ],
+        "retry": [
+          "operator"
+        ]
+      },
+      "result_url": "https://results.example.org/v1/results/chat",
+      "executor_auth": {
+        "mode": "bearer"
+      },
+      "result_token_ttl_seconds": 3600,
+      "result_timeout_seconds": 900,
+      "delivery": {
+        "max_in_flight": 2,
+        "failure_threshold": 5,
+        "cooldown_seconds": 30
+      }
+    }
+  },
+  "actions": [
+    {
+      "type": "invoice.create",
+      "contract": "invoice.create.json",
+      "sha256": "8445a479c200e406edf8bd7ab8d4c8a6d2e72323393236144c0c56b00f194e5d",
+      "connections": [
+        "billing"
+      ],
+      "grants": {
+        "propose": [
+          "operator"
+        ],
+        "approve": [
+          "operator",
+          "reviewer"
+        ],
+        "history": [
+          "operator",
+          "reviewer"
+        ],
+        "retry": [
+          "operator"
+        ]
+      },
+      "edit_paths": [],
+      "approval_ttl_seconds": 3600,
+      "max_attempts": 3,
+      "initial_backoff_seconds": 2,
+      "max_backoff_seconds": 60,
+      "timeout_seconds": 10,
+      "rules": []
+    },
+    {
+      "type": "email.send",
+      "contract": "email.send.json",
+      "workflow": {
+        "checkpoint": "after_resolution"
+      },
+      "sha256": "0a8ee8869938c60e4c9906f7f7015edfdd80ac24b7392becf43196ab21f10a39",
+      "connections": [
+        "office"
+      ],
+      "grants": {
+        "propose": [
+          "operator"
+        ],
+        "approve": [
+          "operator",
+          "reviewer"
+        ],
+        "history": [
+          "operator",
+          "reviewer"
+        ],
+        "retry": [
+          "operator"
+        ],
+        "read_files": [
+          "operator"
+        ]
+      },
+      "edit_paths": [
+        "/subject",
+        "/body"
+      ],
+      "approval_ttl_seconds": 3600,
+      "max_attempts": 3,
+      "initial_backoff_seconds": 2,
+      "max_backoff_seconds": 60,
+      "timeout_seconds": 10,
+      "rules": []
+    },
+    {
+      "type": "chat.send",
+      "contract": "chat.send.json",
+      "sha256": "1a35eebf94059d24a0bd9d5a73118609d383b008579320258bfee6660a23c3c4",
+      "connections": [
+        "chat"
+      ],
+      "grants": {
+        "propose": [
+          "operator"
+        ],
+        "approve": [
+          "operator",
+          "reviewer"
+        ],
+        "history": [
+          "operator",
+          "reviewer"
+        ],
+        "retry": [
+          "operator"
+        ]
+      },
+      "edit_paths": [
+        "/body"
+      ],
+      "approval_ttl_seconds": 3600,
+      "max_attempts": 3,
+      "initial_backoff_seconds": 2,
+      "max_backoff_seconds": 60,
+      "timeout_seconds": 10,
+      "rules": []
+    }
+  ],
+  "result_listen": "127.0.0.1:8084",
+  "files": {
+    "enabled": true,
+    "listen": "127.0.0.1:8083",
+    "public_base_url": "https://files.example.org",
+    "allowed_content_types": [
+      "application/pdf"
+    ],
+    "max_storage_bytes": 1073741824,
+    "min_free_bytes": 268435456,
+    "upload": {
+      "token_ttl_seconds": 900,
+      "unattached_ttl_seconds": 3600,
+      "max_file_bytes": 1048576,
+      "max_user_bytes": 52428800
+    },
+    "retention": {
+      "delivered_seconds": 86400,
+      "unresolved_seconds": 604800
+    },
+    "download": {
+      "token_ttl_seconds": 3600,
+      "max_concurrent_downloads": 8
+    },
+    "grants": {
+      "upload": [
+        "operator"
+      ]
+    }
+  },
+  "workflow_actions": [
+    "invoice.create",
+    "email.send",
+    "chat.send"
+  ],
+  "published_outputs": [
+    {
+      "action": "invoice.create",
+      "connection": "billing",
+      "path": "/number"
+    }
+  ],
+  "workflow_transfers": [
+    {
+      "from": {
+        "action": "invoice.create",
+        "connection": "billing",
+        "path": "/number"
+      },
+      "to": {
+        "action": "email.send",
+        "connection": "office",
+        "path": "/subject"
+      }
+    },
+    {
+      "from": {
+        "action": "invoice.create",
+        "connection": "billing",
+        "path": "/number"
+      },
+      "to": {
+        "action": "email.send",
+        "connection": "office",
+        "path": "/body"
+      }
+    },
+    {
+      "from": {
+        "action": "invoice.create",
+        "connection": "billing",
+        "path": "/pdf"
+      },
+      "to": {
+        "action": "email.send",
+        "connection": "office",
+        "path": "/files"
+      }
+    }
+  ]
+}

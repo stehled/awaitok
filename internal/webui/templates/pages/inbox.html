@@ -1,9 +1,10 @@
 {{define "page.inbox"}}
 {{template "layout.header" "Inbox"}}
 <main id="content" data-inbox="{{.Fingerprint}}">
-  <h1 class="inbox-title">Inbox <span class="count">{{.Total}}</span></h1>
+  <h1 class="inbox-title">Inbox <span class="count">{{.InboxCount}}</span></h1>
+  {{template "component.workflows" .}}
   {{template "component.filters" .}}
-  {{if not .Items}}<p class="panel">{{if .Filtered}}No matching actions.{{else}}You're all caught up.{{end}}</p>{{end}}
+  {{if and (not .Items) (not .Workflows)}}<p class="panel">{{if .Filtered}}No matching actions.{{else}}You're all caught up.{{end}}</p>{{end}}
   {{if .Items}}<div class="row heading"><h2>Needs review</h2><small>Earliest deadline first</small></div>{{end}}
   {{range .Items}}
     <a class="entry" href="/actions/{{.ID}}">
@@ -14,7 +15,7 @@
         <span>{{if .Title}}{{.Type}} · {{end}}Revision {{.Revision}} · #{{printf "%.8s" .ID}}</span>
       </span>
       <span class="state" data-state="{{.Status}}">{{.Status}}</span>
-      <span class="due">{{template "icon" "clock"}}<time data-countdown="Due" datetime="{{.Deadline}}">Due {{.Due}}</time></span>
+      {{template "component.due" .}}
       {{template "icon" "next"}}
     </a>
   {{end}}

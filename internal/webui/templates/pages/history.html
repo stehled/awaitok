@@ -2,18 +2,44 @@
 {{template "layout.header" "History"}}
 <main id="content">
   <h1>History</h1>
-  <p class="lead">Follow each action from its decision through delivery to confirmed execution.</p>
+  <p class="lead">Actions and workflows, newest submissions first. Expand a workflow to see its steps.</p>
   {{template "component.filters" .}}
   {{range .Items}}
+    {{if .Steps}}
+    <section class="panel history-flow">
+      <a class="row" href="/workflows/{{.ID}}">
+        <span class="tile">{{template "icon" "history"}}</span>
+        <span class="identity">
+          <strong><bdi>{{or .Title "Workflow"}}</bdi></strong>
+          <span>By <bdi title="{{.Issuer}} · {{.Proposer}}">{{or .Alias .Proposer}}</bdi></span>
+          <span>Workflow · Revision {{.Revision}} · #{{printf "%.8s" .ID}}</span>
+        </span>
+        <span class="state" data-state="{{.Status}}">{{.Status}}</span>
+        {{if .Submitted}}<small>{{.SubmittedAt}}</small>{{end}}
+        {{template "icon" "next"}}
+      </a>
+      <details>
+        <summary>Steps · {{.Completed}} of {{len .Steps}} executed</summary>
+        {{range .Steps}}
+          <a class="row history-step" href="/history/{{.ID}}">
+            <span class="identity"><strong>{{.Name}}</strong><span>{{.Type}} · {{.Account}}</span></span>
+            <span class="state" data-state="{{.State}}">{{.State}}</span>
+            {{template "icon" "next"}}
+          </a>
+        {{end}}
+      </details>
+    </section>
+    {{else}}
     <a class="entry log" href="/history/{{.ID}}">
       <span class="tile">{{template "icon" "history"}}</span>
-      <span class="identity"><strong>{{.Type}}</strong><span>{{.AccountID}} · Revision {{.Revision}}</span></span>
+      <span class="identity"><strong>{{.Type}}</strong>{{if .Proposer}}<span>By <bdi title="{{.Issuer}} · {{.Proposer}}">{{or .Alias .Proposer}}</bdi></span>{{end}}<span>{{.AccountID}} · Revision {{.Revision}}</span></span>
       <span class="states"><span class="state" data-state="{{.Status}}">{{.Status}}</span>{{if .Execution}} <span class="state" data-state="{{.Execution}}">{{.Execution}}</span>{{end}}</span>
-      <small>{{.ID}}</small>
+      <small>{{if .Submitted}}{{.SubmittedAt}}<br>{{end}}#{{printf "%.8s" .ID}}</small>
       {{template "icon" "next"}}
     </a>
+    {{end}}
   {{else}}
-    <p class="panel">No actions to show.</p>
+    <p class="panel">No history to show.</p>
   {{end}}
   {{template "component.pagination" .}}
 </main>

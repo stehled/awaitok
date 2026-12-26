@@ -2,7 +2,7 @@
 <a class="back" href="/">{{template "icon" "back"}}Inbox</a>
 <div class="row"><h1>{{if .Title}}{{.Title}}{{else}}{{.Type}}{{end}}</h1><span class="state" data-state="{{.Status}}">{{.Status}}</span></div>
 <div class="meta">{{if .Title}}<code>{{.Type}}</code>{{end}}<span>Revision {{.Revision}}</span>
-  <span class="due">{{template "icon" "clock"}}<time data-countdown="Due" datetime="{{.Deadline}}">Due {{.Due}}</time></span>
+  {{template "component.due" .}}
 </div>
 <details class="byline">
   <summary>Proposed by <bdi>{{or .Alias .Proposer}}</bdi> · #{{printf "%.8s" .ID}}</summary>
@@ -18,4 +18,11 @@
 {{if eq .Status "expired"}}
   <p class="warning">The approval deadline has passed. Submit a new proposal for review.</p>
 {{end}}
+{{end}}
+
+{{define "component.due"}}<span class="due">{{template "icon" "clock"}}<time data-countdown="Due" datetime="{{.Deadline}}">Due {{.Due}}</time></span>{{end}}
+
+{{define "component.actor"}}
+  {{if .Issuer}}<bdi title="{{.Issuer}} · {{.Subject}}">{{or .Alias .Subject}}</bdi> · {{.Issuer}}
+  {{else if .Subject}}Rule · {{.Subject}}{{else}}System{{end}}
 {{end}}

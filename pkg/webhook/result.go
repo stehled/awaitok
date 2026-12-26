@@ -60,11 +60,18 @@ func resultBody(outcome string, message []string) map[string]string {
 // NewBearerResultRequest uses a locally configured HTTPS callback URL.
 // Use a client with redirects disabled. Never put secrets in the message.
 func (e Envelope) NewBearerResultRequest(ctx context.Context, target, outcome string, now time.Time, message ...string) (*http.Request, error) {
-	u, err := url.Parse(target)
-	if err != nil || u.Hostname() == "" || u.User != nil || e.ConnectionID == "" || target != "https://"+u.Host+"/v1/results/"+e.ConnectionID || !executionID.MatchString(e.ExecutionID) || !e.ResultAccess.valid(now.Unix()) || !ValidOutcome(outcome) {
+	if !ValidOutcome(outcome) {
 		return nil, invalid
 	}
-	raw, err := json.Marshal(resultBody(outcome, message))
+	return e.bearerReport(ctx, target, resultBody(outcome, message), now)
+}
+
+func (e Envelope) bearerReport(ctx context.Context, target string, body any, now time.Time) (*http.Request, error) {
+	u, err := url.Parse(target)
+	if err != nil || u.Hostname() == "" || u.User != nil || e.ConnectionID == "" || target != "https://"+u.Host+"/v1/results/"+e.ConnectionID || !executionID.MatchString(e.ExecutionID) || !e.ResultAccess.valid(now.Unix()) {
+		return nil, invalid
+	}
+	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
@@ -81,12 +88,19 @@ func (e Envelope) NewBearerResultRequest(ctx context.Context, target, outcome st
 // NewResultRequest signs the outcome of one execution independently of the
 // transport acknowledgement. Use the executor key and a locally pinned URL.
 func (s Signer) NewResultRequest(ctx context.Context, target string, original Envelope, outcome string, now time.Time, message ...string) (*http.Request, error) {
-	if !executionID.MatchString(original.ExecutionID) || !ValidOutcome(outcome) || original.ActionID == "" || original.Revision < 1 || original.ConnectionID == "" || original.ConfigSHA256 == "" {
+	if !ValidOutcome(outcome) {
 		return nil, invalid
 	}
 	payload, _ := json.Marshal(outcome)
 	if body := resultBody(outcome, message); body["message"] != "" {
 		payload, _ = json.Marshal(body)
+	}
+	return s.signedReport(ctx, target, original, payload, now)
+}
+
+func (s Signer) signedReport(ctx context.Context, target string, original Envelope, payload json.RawMessage, now time.Time) (*http.Request, error) {
+	if !executionID.MatchString(original.ExecutionID) || original.ActionID == "" || original.Revision < 1 || original.ConnectionID == "" || original.ConfigSHA256 == "" {
+		return nil, invalid
 	}
 	result := Envelope{Type: "awaitok.result.v1", ActionID: original.ActionID, Revision: original.Revision, Destination: target, ConnectionID: original.ConnectionID, ConfigSHA256: original.ConfigSHA256, Payload: payload}
 	raw, err := json.Marshal(result)
@@ -94,4 +108,38 @@ func (s Signer) NewResultRequest(ctx context.Context, target string, original En
 		return nil, err
 	}
 	return s.NewExecutionRequest(ctx, target, fmt.Sprintf("%s.%d", original.ActionID, original.Revision), raw, now, FileAccess{}, original.ExecutionID)
+}
+
+// NewBearerOutputRequest reports successful execution and its contract-defined output.
+func (e Envelope) NewBearerOutputRequest(ctx context.Context, target string, output any, now time.Time) (*http.Request, error) {
+	return e.bearerReport(ctx, target, map[string]any{"outcome": "succeeded", "output": output}, now)
+}
+
+// NewOutputRequest signs a successful execution with its contract-defined output.
+func (s Signer) NewOutputRequest(ctx context.Context, target string, original Envelope, output any, now time.Time) (*http.Request, error) {
+	payload, err := json.Marshal(map[string]any{"outcome": "succeeded", "output": output})
+	if err != nil {
+		return nil, err
+	}
+	return s.signedReport(ctx, target, original, payload, now)
+}
+
+// OutputUpload reserves one generated file for a declared output path.
+type OutputUpload struct {
+	Path        string `json:"path"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	Size        int64  `json:"size"`
+}
+
+func (e Envelope) NewBearerUploadRequest(ctx context.Context, target string, upload OutputUpload, now time.Time) (*http.Request, error) {
+	return e.bearerReport(ctx, target, map[string]any{"upload": upload}, now)
+}
+
+func (s Signer) NewUploadRequest(ctx context.Context, target string, original Envelope, upload OutputUpload, now time.Time) (*http.Request, error) {
+	payload, err := json.Marshal(map[string]any{"upload": upload})
+	if err != nil {
+		return nil, err
+	}
+	return s.signedReport(ctx, target, original, payload, now)
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -63,12 +64,36 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 	}
 	defer func() { _ = tx.Rollback() }()
 	now, scope := reviewNow().UnixMilli(), scopes(grants)
+	if name == webui.HistoryPage {
+		page, err := readHistory(ctx, tx, r.URL.Query(), now, scope, audited, d)
+		if err != nil {
+			http.Error(w, "history unavailable", 500)
+			return
+		}
+		if err := tx.Rollback(); err != nil {
+			http.Error(w, "unavailable", http.StatusInternalServerError)
+			return
+		}
+		pages.Render(w, name, page)
+		return
+	}
+	n, _ := strconv.ParseInt(r.URL.Query().Get("workflows"), 10, 32)
+	flowPage := max(1, int(n))
+	flows, total, err := workflowInbox(ctx, tx, scope, scopes(audited), now, (flowPage-1)*webui.PageSize)
+	if err != nil {
+		http.Error(w, "workflows unavailable", 500)
+		return
+	}
 	var version string
 	if name == webui.InboxPage {
 		version, err = inboxVersion(ctx, tx, now, scope)
 		if err != nil {
 			http.Error(w, "inbox unavailable", http.StatusInternalServerError)
 			return
+		}
+		if len(flows) > 0 {
+			raw, _ := json.Marshal([]any{total, flows})
+			version = digest(append([]byte(version), raw...))
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("AwaitOK-Inbox-Version", version)
@@ -77,7 +102,7 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 		}
 	}
 	// Compute counts and read the selected page from the same SQLite snapshot.
-	page, err := readList(ctx, tx, r, name, scope, now, grants, audited, d)
+	page, err := readInbox(ctx, tx, r, scope, now, grants, d)
 	if err != nil {
 		http.Error(w, "list unavailable", http.StatusInternalServerError)
 		return
@@ -86,33 +111,27 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return
 	}
+	for i, flow := range flows {
+		flows[i].Alias = d.Aliases[flow.Issuer][flow.Proposer]
+	}
+	page.Workflows = flows
+	page.WorkflowTotal = total
+	if flowPage > 1 {
+		page.WorkflowPrevious = r.URL.Path + "?workflows=" + strconv.Itoa(flowPage-1)
+	}
+	if total > flowPage*webui.PageSize {
+		page.WorkflowNext = r.URL.Path + "?workflows=" + strconv.Itoa(flowPage+1)
+	}
 	page.Demo = d.Access.Demo
 	page.Fingerprint = version
 	pages.Render(w, name, page)
 }
 
-func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope string, now int64, grants, audited map[actionConnection]catalog.Action, d *catalog.Deployment) (webui.List, error) {
+func readInbox(ctx context.Context, tx *sql.Tx, r *http.Request, scope string, now int64, grants map[actionConnection]catalog.Action, d *catalog.Deployment) (webui.List, error) {
 	var page webui.List
-	status, execution, order := reviewStatus, executionState, "a.rowid DESC"
-	from := " FROM actions a"
-	where := " WHERE (a.type,a.connection_id) IN (SELECT kind,account FROM allowed)"
+	where := " FROM actions a WHERE (a.type,a.connection_id) IN (SELECT kind,account FROM allowed) AND a.status IN ('pending','blocked') AND a.expires_at>?1 AND " + decidable
 	args := []any{now, scope}
-	if name == webui.InboxPage {
-		status, execution = "a.status", "''"
-		order = "a.expires_at,a.id"
-		where += " AND a.status IN ('pending','blocked') AND a.expires_at>?1 AND " + decidable
-	} else if len(audited) < len(grants) {
-		where += " AND (a.delivery_state IS NOT NULL OR (a.type,a.connection_id) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?3)))"
-		args = append(args, scopes(audited))
-	}
-	// Group by indexed stored state. Split pending/blocked counts by deadline
-	// without sorting the entire history by an evaluated CASE expression.
-	groupStatus, expired := status, "0"
-	if name == webui.HistoryPage {
-		groupStatus = "a.status"
-		expired = "sum(a.status IN ('pending','blocked') AND a.expires_at<=?1)"
-	}
-	rows, err := tx.QueryContext(ctx, scopeSQL+"SELECT a.type,a.connection_id,"+groupStatus+","+execution+",count(*),"+expired+from+where+" GROUP BY 1,2,3,4", args...)
+	rows, err := tx.QueryContext(ctx, scopeSQL+"SELECT a.type,a.connection_id,a.status,count(*)"+where+" GROUP BY 1,2,3", args...)
 	if err != nil {
 		return page, err
 	}
@@ -120,17 +139,10 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 	var groups []webui.Group
 	for rows.Next() {
 		var g webui.Group
-		var past int
-		if err := rows.Scan(&g.Type, &g.Account, &g.Status, &g.Execution, &g.Count, &past); err != nil {
+		if err := rows.Scan(&g.Type, &g.Account, &g.Status, &g.Count); err != nil {
 			return page, err
 		}
-		if past > 0 {
-			groups = append(groups, webui.Group{Type: g.Type, Account: g.Account, Status: "expired", Execution: g.Execution, Count: past})
-			g.Count -= past
-		}
-		if g.Count > 0 {
-			groups = append(groups, g)
-		}
+		groups = append(groups, g)
 	}
 	if err := rows.Err(); err != nil {
 		return page, err
@@ -139,7 +151,7 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 	if page.Total == 0 {
 		return page, nil
 	}
-	columns := map[string]string{"type": "a.type", "account": "a.connection_id", "status": status, "execution": execution}
+	columns := map[string]string{"type": "a.type", "account": "a.connection_id", "status": "a.status"}
 	for _, f := range page.Filters {
 		if f.Value != "" {
 			where += " AND " + columns[f.Name] + "=?"
@@ -147,16 +159,8 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 		}
 	}
 	args = append(args, webui.PageSize, (page.Page-1)*webui.PageSize)
-	// Scan newest first for history. Avoid sorting all rows
-	// by rowid before applying LIMIT.
-	if name != webui.InboxPage {
-		from = " FROM actions a NOT INDEXED"
-	}
-	query := scopeSQL + "SELECT a.id,a.type,a.connection_id," + status + "," + execution + " AS execution,a.current_revision,a.expires_at,a.issuer,a.subject" + from + where + " ORDER BY " + order + " LIMIT ? OFFSET ?"
-	// Fetch payloads only for the authorized inbox page, in the same snapshot.
-	if name == webui.InboxPage {
-		query = "SELECT p.*,r.envelope FROM (" + query + ") p LEFT JOIN revisions r ON r.action_id=p.id AND r.revision=p.current_revision ORDER BY p.expires_at,p.id"
-	}
+	query := scopeSQL + "SELECT a.id,a.type,a.connection_id,a.status,a.current_revision,a.expires_at,a.issuer,a.subject" + where + " ORDER BY a.expires_at,a.id LIMIT ? OFFSET ?"
+	query = "SELECT p.*,r.envelope FROM (" + query + ") p LEFT JOIN revisions r ON r.action_id=p.id AND r.revision=p.current_revision ORDER BY p.expires_at,p.id"
 	entries, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return page, err
@@ -165,17 +169,11 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 	for entries.Next() {
 		var e webui.Entry
 		var envelope []byte
-		dest := []any{&e.ID, &e.Type, &e.AccountID, &e.Status, &e.Execution, &e.Revision, &e.Expires, &e.Issuer, &e.Proposer}
-		if name == webui.InboxPage {
-			dest = append(dest, &envelope)
-		}
-		if err := entries.Scan(dest...); err != nil {
+		if err := entries.Scan(&e.ID, &e.Type, &e.AccountID, &e.Status, &e.Revision, &e.Expires, &e.Issuer, &e.Proposer, &envelope); err != nil {
 			return page, err
 		}
-		if name == webui.InboxPage {
-			e.Alias = d.Aliases[e.Issuer][e.Proposer]
-			inboxPreview(&e, grants[actionConnection{e.Type, e.AccountID}], envelope)
-		}
+		e.Alias = d.Aliases[e.Issuer][e.Proposer]
+		inboxPreview(&e, grants[actionConnection{e.Type, e.AccountID}], envelope)
 		page.Items = append(page.Items, e)
 	}
 	return page, entries.Err()

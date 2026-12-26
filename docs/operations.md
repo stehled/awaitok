@@ -150,7 +150,7 @@ workers. Backups have independent retention and may resurrect queued work.
 
 ## Review inbox
 
-To display names in the inbox and action detail, add an optional top-level
+To display names in the Inbox, History and Action and Workflow details, add an optional top-level
 `aliases` object to `deployment.json` and restart AwaitOK. Use the exact
 issuer and subject from the expanded “Proposed by” section.
 

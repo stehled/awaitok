@@ -105,7 +105,7 @@ func TestBearerResult(t *testing.T) {
 	}
 	page("/history?execution=delivered", st.ID)
 	page("/history/"+st.ID, "Waiting for it to confirm execution")
-	page("/history?execution=executed", "No actions to show")
+	page("/history?execution=executed", "No history to show")
 	if err = s.ConfigureRetention(d); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestBearerResult(t *testing.T) {
 	send(second, "hard_fail", nil, 409)
 	checkPage("/history?execution=executed", st.ID)
 	checkPage("/history/"+st.ID, `data-state="executed"`)
-	checkPage("/history?execution=overdue", "No actions to show")
+	checkPage("/history?execution=overdue", "No history to show")
 	if m, err := s.Metrics(ctx); err != nil || !strings.Contains(m, "awaitok_executions_overdue 0") {
 		t.Fatal(m, err)
 	}
