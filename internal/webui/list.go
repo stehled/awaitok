@@ -36,11 +36,19 @@ type Group struct {
 const HistoryPath = "/history"
 
 func NewList(path string, query url.Values, groups []Group) List {
-	l := List{Path: path}
+	return newList(path, query, groups, 0)
+}
+
+func NewHistoryList(query url.Values, groups []Group, workflows int) List {
+	return newList(HistoryPath, query, groups, workflows)
+}
+
+func newList(path string, query url.Values, groups []Group, workflows int) List {
+	l := List{Path: path, Total: workflows}
 	params := url.Values{}
 	filters := []Filter{{Name: "type", Label: "Action type"}, {Name: "account", Label: "Account"}, {Name: "status", Label: "Status"}}
 	if path == HistoryPath {
-		filters[2].Label = "Decision"
+		filters[2].Label = "Decision or workflow state"
 		filters = append(filters, Filter{Name: "execution", Label: "Execution"})
 	}
 	options := make([]map[string]bool, len(filters))

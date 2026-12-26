@@ -324,6 +324,13 @@
             "uniqueItems": true
           },
           "retention": {"$ref":"#/$defs/retention"},
+          "workflow": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "checkpoint": {"type": "string", "enum": ["none", "after_resolution", "always"]}
+            }
+          },
           "approval": {
             "type": "object",
             "properties": {

@@ -164,10 +164,8 @@ func migrate(db *sql.DB, objects blob.Store) error {
 			return err
 		}
 	}
-	if version < 10 {
-		if _, err := tx.Exec(workflowSchemaSQL); err != nil {
-			return err
-		}
+	if _, err := tx.Exec(workflowSchemaSQL); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

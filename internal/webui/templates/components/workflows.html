@@ -2,10 +2,10 @@
 {{if .Workflows}}
 <div class="row heading"><h2>Workflows · {{.WorkflowTotal}}</h2></div>
 {{range .Workflows}}
-<a class="entry" href="/workflows/{{.ID}}">
-  <span class="identity"><strong><bdi>{{or .Title "Workflow"}}</bdi></strong><span>By <bdi title="{{.Issuer}} · {{.Proposer}}">{{or .Alias .Proposer}}</bdi> · Revision {{.Revision}}</span></span>
+<a class="entry" href="/workflows/{{.ID}}{{if .Step}}#step-{{.Step}}{{end}}">
+  <span class="identity"><strong><bdi>{{or .Title "Workflow"}}</bdi>{{if .Step}} · {{.Step}}{{end}}</strong><span>By <bdi title="{{.Issuer}} · {{.Proposer}}">{{or .Alias .Proposer}}</bdi> · Revision {{.Revision}}</span></span>
   <span class="state" data-state="{{.Status}}">{{.Status}}</span>
-  {{if eq .Status "pending"}}{{template "component.due" .}}{{end}}
+  {{template "component.due" .}}
   {{template "icon" "next"}}
 </a>
 {{end}}

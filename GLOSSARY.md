@@ -75,7 +75,7 @@ An authenticated callback for one execution ID. The executor reports `succeeded`
 ## Workflows
 
 **Workflow**:
-A set of **Steps** proposed together for one decision, including which must succeed before others can start.
+A set of **Steps** proposed together for an initial decision, including which must succeed before others can start.
 
 **Step**:
 One planned operation in a **Workflow** with a chosen **Action type**, **Connection** and inputs.
@@ -87,4 +87,7 @@ An instruction to fill a particular input from a named output of an earlier **St
 An immutable version of a **Workflow** including every **Step**, dependency, fixed value and **Output reference** presented for review.
 
 **Workflow approval**:
-Permission to carry out one **Workflow revision** using only the reviewed inputs and substitutions.
+Permission to carry out one **Workflow revision** using only the reviewed inputs and substitutions, subject to its **Checkpoints**.
+
+**Checkpoint**:
+A required human decision on the final inputs of one **Step** before delivery. Independent branches can continue while the decision is pending.

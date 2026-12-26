@@ -16,6 +16,7 @@
       },
       "body": {
         "type": "string",
+        "x-awaitok-bindable": true,
         "minLength": 1
       },
       "files": {

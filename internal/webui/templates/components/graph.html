@@ -1,0 +1,30 @@
+{{define "component.graph"}}
+{{if gt (len .Steps) 1}}
+<section class="panel plan" aria-labelledby="plan-title">
+  <h2 id="plan-title" tabindex="-1">Execution order</h2>
+  <div class="graph-scroll" tabindex="0" role="region" aria-label="Step dependencies">
+    <div class="graph">
+      <svg aria-hidden="true" focusable="false">
+        <defs>
+          <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="9" refX="6" refY="7">
+            <path d="M1.5 2.5 L6 7 L10.5 2.5"/>
+          </marker>
+        </defs>
+        <g></g>
+      </svg>
+      {{range .Graph}}
+      <div class="graph-layer">
+        {{range .}}
+        <a href="#step-{{.Name}}" data-step="{{.Name}}" data-parents="{{join .Depends " "}}">
+          <strong>{{.Name}}</strong>
+          <span class="state" data-state="{{.State}}">{{.State}}</span>
+          <small>{{if .Depends}}After {{join .Depends ", "}}{{else if not .Checkpoint}}Starts on approval{{end}}{{if .Checkpoint}}{{if .Depends}} · {{end}}Review before sending{{end}}</small>
+        </a>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+  </div>
+</section>
+{{end}}
+{{end}}

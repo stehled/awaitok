@@ -65,7 +65,7 @@ func (s *Store) reserveOutput(w http.ResponseWriter, r *http.Request, tx *sql.Tx
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(201)
-	json.NewEncoder(w).Encode(resp.StructuredContent)
+	_ = json.NewEncoder(w).Encode(resp.StructuredContent)
 }
 
 func sealOutputs(tx *sql.Tx, a catalog.Action, execution string, data []byte) bool {

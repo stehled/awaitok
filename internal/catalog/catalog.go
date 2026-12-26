@@ -52,7 +52,12 @@ type Approval struct {
 	RequireConfirmation bool `json:"require_confirmation"`
 }
 
+type WorkflowPolicy struct {
+	Checkpoint string `json:"checkpoint,omitempty"`
+}
+
 type Action struct {
+	Workflow               WorkflowPolicy       `json:"workflow,omitzero"`
 	OutputValidator        *jsonschema.Schema   `json:"-"`
 	Inputs                 map[string]FieldSpec `json:"-"`
 	Outputs                map[string]FieldSpec `json:"-"`

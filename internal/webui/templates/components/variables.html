@@ -1,0 +1,24 @@
+{{define "component.variable-parts"}}{{range .}}{{if .Step}}<button type="button" class="variable" contenteditable="false" data-source="{{.Step}}" data-path="{{.Path}}" title="{{.Step}} · {{.Account}} · {{.Path}} · {{.Type}}">{{.Label}}</button>{{else}}{{.Literal}}{{end}}{{end}}{{end}}
+
+{{define "component.variable-editor"}}
+<template data-variable-editor="{{.Path}}">
+  <div class="variable-field">
+    <div class="row">
+      <strong>{{.Path}}</strong>
+      <select aria-label="Insert variable into {{.Path}}">
+        <option value="">+ Insert variable</option>
+        {{range .Options}}
+        <option value="{{.Label}}" data-source="{{.Step}}" data-path="{{.Path}}" title="{{.Step}} · {{.Account}} · {{.Path}} · string">{{.Label}} · {{.Account}}</option>
+        {{end}}
+      </select>
+    </div>
+    <div class="variable-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="{{.Path}}" spellcheck="true">{{template "component.variable-parts" .Parts}}</div>
+    <div class="variable-info" hidden>
+      <span></span>
+      <button type="button" class="secondary" data-move>Move</button>
+      <button type="button" class="reject" data-remove>Remove</button>
+    </div>
+    <input type="hidden" name="parts:{{.Path}}" disabled>
+  </div>
+</template>
+{{end}}

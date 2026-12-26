@@ -71,7 +71,7 @@ article { margin-block: 1rem; }
   text-transform: capitalize;
 }
 .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
-[data-state="paused"], [data-state="pending"], [data-state="retrying"], [data-state="overdue"], [data-state="suspended"], [data-state="unknown"], .warning { color: #855005; background: #fff2d6; }
+[data-state="checkpoint"], [data-state="paused"], [data-state="pending"], [data-state="retrying"], [data-state="overdue"], [data-state="suspended"], [data-state="unknown"], .warning { color: #855005; background: #fff2d6; }
 [data-state="stopped"], [data-state="rejected"], [data-state="blocked"], [data-state="exhausted"], [data-state="failed"] { color: #9e313a; background: #ffebed; }
 [data-state="succeeded"], [data-state="approved"], [data-state="executed"] { color: var(--accent); background: var(--soft); }
 .execution { margin-block: 1rem 1.5rem; }
@@ -138,7 +138,7 @@ article { margin-block: 1rem; }
 @media (prefers-color-scheme: dark) {
   [data-urgency="soon"] { color: #ffd594; }
   [data-urgency="high"], .problem { color: #ffabb7; }
-  [data-state="paused"], [data-state="pending"], [data-state="retrying"], [data-state="overdue"], [data-state="suspended"], [data-state="unknown"], .warning { color: #ffdc97; background: #493718; }
+  [data-state="checkpoint"], [data-state="paused"], [data-state="pending"], [data-state="retrying"], [data-state="overdue"], [data-state="suspended"], [data-state="unknown"], .warning { color: #ffdc97; background: #493718; }
   [data-state="stopped"], [data-state="rejected"], [data-state="blocked"], [data-state="exhausted"], [data-state="failed"] { color: #ffc2ca; background: #502930; }
   .demo { border-color: var(--border); }
 }

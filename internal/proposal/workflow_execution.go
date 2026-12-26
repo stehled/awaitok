@@ -38,11 +38,28 @@ func (f *workflow) run(ctx context.Context, tx *sql.Tx, d *catalog.Deployment, a
 	return f.advance(ctx, tx, d)
 }
 
+func (s workflowStep) needsCheckpoint() bool {
+	return s.Checkpoint == "always" || s.Checkpoint == "after_resolution" && len(s.Bindings) > 0
+}
+
+func (f workflow) expiredCheckpoint() bool {
+	now := reviewNow().UnixMilli()
+	for _, s := range f.Steps {
+		if s.State == "checkpoint" && s.Due <= now {
+			return true
+		}
+	}
+	return false
+}
+
 // Only approval, resume, startup and authenticated result processing call
 // advance. Each caller owns the same transaction as the triggering event.
 func (f *workflow) advance(ctx context.Context, tx *sql.Tx, d *catalog.Deployment) error {
 	if f.Status != "running" {
 		return nil
+	}
+	if f.expiredCheckpoint() {
+		return f.finish(tx, catalog.Principal{}, "stopped")
 	}
 	if overdue, err := observeWorkflowDeadlines(tx, f.ID); err != nil || overdue {
 		return err
@@ -97,12 +114,45 @@ func (f *workflow) advance(ctx context.Context, tx *sql.Tx, d *catalog.Deploymen
 					return err
 				}
 			}
+			if st.needsCheckpoint() {
+				due := reviewNow().UnixMilli() + int64(actionsByType(d)[v.Type].ApprovalTTLSeconds)*1000
+				if _, err := tx.Exec("UPDATE workflow_checkpoints SET due=?,digest=? WHERE action_id=?", due, v.Hash, v.ID); err != nil {
+					return err
+				}
+				if err := f.record(tx, catalog.Principal{}, "checkpoint_requested · "+st.Name); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := recordDecision(ctx, tx, f.Approver, v, reviewNow().UnixMilli(), "approved"); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// Recheck the approved plan, permissions and deadlines in the same transaction
+// as dispatch. advance skips materialized checkpoints, including this one.
+func (f *workflow) releaseCheckpoint(ctx context.Context, tx *sql.Tx, d *catalog.Deployment, p catalog.Principal, st workflowStep) error {
+	if err := f.advance(ctx, tx, d); err != nil {
+		return err
+	}
+	var status string
+	if err := tx.QueryRow("SELECT status FROM workflows WHERE id=?", f.ID).Scan(&status); err != nil {
+		return err
+	}
+	if status != "running" {
+		return nil
+	} // Commit an observed pause or expiry.
+	now := reviewNow().UnixMilli()
+	if now >= st.Due {
+		return f.finish(tx, catalog.Principal{}, "stopped")
+	}
+	if err := recordDecision(ctx, tx, p, st.View, now, "approved"); err != nil {
+		return err
+	}
+	return f.record(tx, p, "checkpoint_approved · "+st.Name)
 }
 
 func advanceResult(ctx context.Context, tx *sql.Tx, d *catalog.Deployment, actionID string) error {
@@ -136,7 +186,7 @@ func (s *Store) reconcileWorkflows(d *catalog.Deployment) error {
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		ids = append(ids, id)
@@ -161,7 +211,7 @@ func (s *Store) reconcileWorkflow(d *catalog.Deployment, id string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	f, err := loadWorkflow(ctx, tx, id)
 	if err != nil {
 		return err

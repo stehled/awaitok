@@ -4,10 +4,21 @@ import (
 	"awaitok/pkg/webhook"
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 )
 
+type HistoryStep struct{ ID, Name, Type, Account, State string }
+
+func (e Entry) SubmittedAt() string {
+	return time.UnixMilli(e.Submitted).UTC().Format("2 Jan 2006, 15:04 UTC")
+}
+
 type Entry struct {
+	Step      string
+	Submitted int64
+	Steps     []HistoryStep
+	Completed int
 	Item
 	AccountID, Proposer, Issuer, Alias, Title string
 	Execution                                 string
@@ -159,8 +170,18 @@ type WorkflowPage struct {
 	Steps                                                          []WorkflowStepPage
 	Events                                                         []AuditEvent
 }
+type VariableEditor struct {
+	Path           string
+	Parts, Options []BindingPart
+}
+
 type WorkflowStepPage struct {
-	Name, Parents, State, Problem string
+	Checkpoint, ConfirmCheckpoint bool
+	Proof, Confirmation, Digest   string
+	Deadline                      Item
+	Variables                     []VariableEditor
+	Name, State, Problem          string
+	Depends                       []string
 	Bindings                      []BindingPreview
 	CanEdit                       bool
 	Action                        Action
@@ -172,6 +193,9 @@ type BindingPreview struct {
 	EditParts []BindingPart
 	Files     bool
 }
+
+func (b BindingPart) Label() string { return b.Step + "." + strings.TrimPrefix(b.Path, "/") }
+
 type BindingPart struct {
-	Literal, Step, Account, Path string
+	Literal, Step, Account, Path, Type string
 }

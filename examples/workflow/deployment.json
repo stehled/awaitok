@@ -174,7 +174,10 @@
     {
       "type": "email.send",
       "contract": "email.send.json",
-      "sha256": "2495aef2d45ac80c79ceb7d9ededd3391926f541b4a041c864448eec30394124",
+      "workflow": {
+        "checkpoint": "after_resolution"
+      },
+      "sha256": "0a8ee8869938c60e4c9906f7f7015edfdd80ac24b7392becf43196ab21f10a39",
       "connections": [
         "office"
       ],
@@ -295,6 +298,18 @@
         "action": "email.send",
         "connection": "office",
         "path": "/subject"
+      }
+    },
+    {
+      "from": {
+        "action": "invoice.create",
+        "connection": "billing",
+        "path": "/number"
+      },
+      "to": {
+        "action": "email.send",
+        "connection": "office",
+        "path": "/body"
       }
     },
     {

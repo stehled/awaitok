@@ -31,6 +31,7 @@ func binding(a catalog.Action, id string, c catalog.Connection) (webhook.Envelop
 	a.Connections = []string{id}
 	// Storage policy and display order do not change the approved operation.
 	a.Retention, a.FieldOrder = catalog.Retention{}, nil
+	a.Workflow = catalog.WorkflowPolicy{} // Workflow policy is bound to the plan.
 	parts := []any{a, e}
 	if c.Files.Enabled {
 		parts = append(parts, c.Files, c.Files.Origin)

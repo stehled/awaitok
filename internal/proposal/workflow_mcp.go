@@ -29,7 +29,7 @@ func workflowSchema(name string) schemaMap {
 		props["steps"] = schemaMap{"type": "array", "minItems": 1, "maxItems": 32, "items": schemaMap{
 			"type": "object", "additionalProperties": false, "required": []string{"id", "action", "connection", "payload"},
 			"properties": schemaMap{"id": schemaMap{"type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$"}, "action": str, "connection": str,
-				"bindings": bindings, "payload": schemaMap{"type": "object"}, "depends_on": schemaMap{"type": "array", "uniqueItems": true, "maxItems": 31, "items": str}},
+				"checkpoint": schemaMap{"type": "string", "enum": []string{"none", "after_resolution", "always"}}, "bindings": bindings, "payload": schemaMap{"type": "object"}, "depends_on": schemaMap{"type": "array", "uniqueItems": true, "maxItems": 31, "items": str}},
 		}}
 		required = []string{"title", "steps"}
 		if name == "propose_workflow" {
@@ -50,9 +50,9 @@ var workflowTools = []struct {
 	name, description string
 	validator         *jsonschema.Schema
 }{
-	{"list_action_types", "List available workflow actions, input schemas and connections.", nil},
+	{"list_action_types", "List available workflow actions, input and output schemas, minimum checkpoints and connections.", nil},
 	{"validate_workflow", "Validate a workflow, including dependencies and permitted output references, without saving it.", nil},
-	{"propose_workflow", "Submit a workflow for manual approval. Call list_action_types first. Only use permitted transfers from direct dependencies. Omit bound fields from payload. Each binding maps an input path to a reference, a concat of literals and references, or an array of file references.", nil},
+	{"propose_workflow", "Submit a workflow for manual approval. Call list_action_types first. Only use permitted transfers from direct dependencies. Request checkpoint always for human review before dispatch or after_resolution for bound inputs. Deployment requirements still apply. Omit bound fields from payload. Each binding maps an input path to a reference, a concat of literals and references, or an array of file references.", nil},
 	{"get_workflow", "Read status of your own workflow and its steps.", nil},
 	{"withdraw_workflow", "Withdraw your pending workflow at the specified revision.", nil},
 }
@@ -88,7 +88,7 @@ func (s *Store) workflowTools(server *mcp.Server, d *catalog.Deployment, p catal
 			}
 		}
 		if len(ids) > 0 {
-			available = append(available, schemaMap{"type": a.Type, "description": a.Definition.Description, "inputSchema": a.Definition.InputSchema, "outputSchema": a.Definition.OutputSchema, "connections": ids})
+			available = append(available, schemaMap{"type": a.Type, "description": a.Definition.Description, "inputSchema": a.Definition.InputSchema, "checkpoint": a.Checkpoint(""), "outputSchema": a.Definition.OutputSchema, "connections": ids})
 		}
 	}
 	if len(available) == 0 {

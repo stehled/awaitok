@@ -84,8 +84,51 @@ cannot skip the manual decision. Edit an allowed field and save a new
 Workflow revision before approving it. If any Step requires confirmation,
 the whole Workflow requires confirmation.
 
-History shows the Workflow to reviewers with history rights on all Steps.
-Follow each Step link to inspect its delivery attempts and outcome. The
+The execution graph shows the dependencies reviewed for approval. Select a
+Step to inspect its inputs. Arrows require confirmed success. Independent
+branches can run in parallel and a join waits for every incoming Step.
+The graph shows dependencies, not scheduled times.
+
+### Checkpoints
+
+To require a second review of generated content, set this policy on the
+receiving Action in the deployment.
+
+```json
+{"workflow": {"checkpoint": "after_resolution"}}
+```
+
+| Mode | When AwaitOK asks for review |
+| --- | --- |
+| `none` (default) | Initial Workflow approval suffices. |
+| `after_resolution` | Before sending a Step with bound inputs, including files. |
+| `always` | Before sending any Step of this type, including a root with literal inputs. |
+
+A proposer can set `"checkpoint": "always"` or `"checkpoint": "after_resolution"`
+on a Step. AwaitOK uses the stricter policy and includes it in the reviewed
+plan. `list_action_types` reports the deployment minimum alongside the input
+and output schemas. `get_workflow` reports each effective mode and, while
+awaiting review, status `checkpoint` and `checkpoint_deadline`.
+
+After the dependencies succeed, AwaitOK resolves and validates the inputs
+once. The Inbox links to the final payload, attachment manifest and SHA-256
+of the exact revision. Reviewers need history and approval rights on every
+Step. Checkpoints with attachments also require `read_files` for approval. Independent branches continue.
+Approval queues that revision, with the usual retry rules. Executors receive
+the same webhook and report the same contract outputs as for standalone Actions.
+
+The receiving Action's `approval_ttl_seconds` starts when the checkpoint opens
+and keeps running during a pause. Rejection or expiry stops remaining work
+across the Workflow. Already dispatched work can finish.
+
+### History and recovery
+
+History lists Actions and Workflows together, newest submissions first.
+Reviewers with history rights on every Step can expand one Workflow entry
+to see progress and open individual Step histories. Other reviewers see
+only the individual Actions their grants permit. Type, account and execution
+filters must match the same Step. The status filter uses the overall Workflow
+state or the decision on a standalone Action. The
 existing per-action notifications and audit export cover individual actions.
 Workflow decisions are recorded in SQLite and visible in the Workflow view.
 
@@ -158,11 +201,17 @@ payload and sets the following `bindings` object.
 }
 ```
 
-If the destination Action lists `/subject` in `edit_paths`, **Edit step**
-lets a reviewer change the text around the invoice number. For example,
-change the prefix to `Receipt ` and add a suffix such as ` is ready`.
-Saving creates a pending Workflow revision. The source Step, output path
-and order of references stay fixed. Only `concat` allows text edits.
+In **Edit step**, place the cursor in the subject or message and choose
+**Insert variable**. Only string outputs from direct dependencies with an
+explicit transfer to that editable field appear. Select a variable to see
+its Step, Connection, path and type. Choose **Move** and click the new
+position, or **Remove** to delete it. Removing the last variable leaves
+plain text. Typed or pasted placeholder syntax always stays literal.
+
+Saving creates a pending Workflow revision. The server checks the current
+`edit_paths` and `workflow_transfers` before storing any references. Without
+JavaScript the form still supports editing literal text around existing
+references. File references remain fixed.
 
 A direct reference such as `{"step":"invoice","path":"/number"}` preserves
 the scalar type. Integer outputs can also fill numeric fields. A `concat`
@@ -237,6 +286,6 @@ the external operation. Values are removed with the producing payload.
    Unattached files expire under the Files settings, even while a join
    waits. Set that lifetime to cover expected delays.
 
-Generated documents are unseen at approval. Only enable a transfer if the
-reviewer can trust that exact producer and destination. If a person must
-read the generated document, create a separate review with the actual file.
+Generated documents are unseen at initial approval. Configure a
+[checkpoint](#checkpoints) on the receiving Action to inspect the generated
+document before delivery. Only allow trusted producer and destination pairs.

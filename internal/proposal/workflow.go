@@ -24,6 +24,9 @@ CREATE INDEX IF NOT EXISTS workflow_status ON workflows(status,expires);
 CREATE INDEX IF NOT EXISTS workflow_ended ON workflows(ended) WHERE replay_until IS NULL;
 CREATE INDEX IF NOT EXISTS workflow_replay ON workflows(replay_until) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS workflow_audit ON workflows(audit_until) WHERE audit_until IS NOT NULL;
+CREATE TABLE IF NOT EXISTS workflow_checkpoints(
+ action_id TEXT PRIMARY KEY REFERENCES actions(id), mode TEXT NOT NULL,
+ due INTEGER, digest TEXT);
 CREATE TABLE IF NOT EXISTS workflow_steps(
  workflow_id TEXT REFERENCES workflows(id), name TEXT NOT NULL, parents TEXT NOT NULL,
  action_id TEXT UNIQUE NOT NULL REFERENCES actions(id), PRIMARY KEY(workflow_id,name));
@@ -31,6 +34,11 @@ CREATE TABLE IF NOT EXISTS workflow_events(
  workflow_id TEXT REFERENCES workflows(id), revision INTEGER NOT NULL,
  event TEXT NOT NULL, at INTEGER NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL,
  digest TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS checkpoint_expiry BEFORE UPDATE OF status ON workflows WHEN NEW.status='stopped' BEGIN
+ INSERT INTO workflow_events SELECT NEW.id,NEW.revision,'checkpoint_expired · '||s.name,c.due,'','',c.digest
+ FROM workflow_steps s JOIN workflow_checkpoints c USING(action_id) JOIN actions a ON a.id=s.action_id
+ WHERE s.workflow_id=NEW.id AND a.status='waiting' AND c.due<=NEW.ended;
+END;
 CREATE INDEX IF NOT EXISTS workflow_history ON workflow_events(workflow_id);
 CREATE TRIGGER IF NOT EXISTS workflow_pause AFTER UPDATE OF status ON workflows
  WHEN NEW.status='paused' AND OLD.status='running' BEGIN
@@ -92,12 +100,14 @@ type workflow struct {
 	Steps             []workflowStep
 }
 type workflowStep struct {
-	Bindings              map[string]any
-	TemplateHash, Problem string
-	Name                  string
-	Parents               []string
-	State                 string
-	View                  detail
+	Checkpoint, CheckpointDigest string
+	Due                          int64
+	Bindings                     map[string]any
+	TemplateHash, Problem        string
+	Name                         string
+	Parents                      []string
+	State                        string
+	View                         detail
 }
 
 func stepDetail(d *catalog.Deployment, p catalog.Principal, a catalog.Action, step catalog.Step, expires int64) (detail, error) {
@@ -123,16 +133,16 @@ func loadWorkflow(ctx context.Context, tx *sql.Tx, id string) (workflow, error) 
 	if f.Status == "pending" && f.Expires <= reviewNow().UnixMilli() {
 		f.Status = "expired"
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT s.name,s.parents,a.id,b.expression,coalesce(b.template_hash,''),coalesce(b.error,''),`+executionState+` FROM workflow_steps s JOIN actions a ON a.id=s.action_id LEFT JOIN workflow_bindings b ON b.action_id=a.id WHERE s.workflow_id=? ORDER BY s.rowid`, id)
+	rows, err := tx.QueryContext(ctx, `SELECT coalesce(c.mode,'none'),coalesce(c.due,0),coalesce(c.digest,''),s.name,s.parents,a.id,b.expression,coalesce(b.template_hash,''),coalesce(b.error,''),`+executionState+` FROM workflow_steps s JOIN actions a ON a.id=s.action_id LEFT JOIN workflow_checkpoints c ON c.action_id=a.id LEFT JOIN workflow_bindings b ON b.action_id=a.id WHERE s.workflow_id=? ORDER BY s.rowid`, id)
 	if err != nil {
 		return f, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var st workflowStep
 		var raw string
 		var expr []byte
-		if err := rows.Scan(&st.Name, &raw, &st.View.ID, &expr, &st.TemplateHash, &st.Problem, &st.State); err != nil {
+		if err := rows.Scan(&st.Checkpoint, &st.Due, &st.CheckpointDigest, &st.Name, &raw, &st.View.ID, &expr, &st.TemplateHash, &st.Problem, &st.State); err != nil {
 			return f, err
 		}
 		if len(expr) > 0 {
@@ -154,17 +164,25 @@ func loadWorkflow(ctx context.Context, tx *sql.Tx, id string) (workflow, error) 
 		if err != nil {
 			return f, err
 		}
-		if f.Status == "stopped" && (st.State == "queued" || st.State == "retrying") {
-			st.State = "stopped"
-		}
-		if st.Problem != "" {
-			st.State = "invalid_input"
-		}
-		if st.State == "" {
-			st.State = st.View.Status
+		st.State = workflowStepState(f.Status, st.State, st.View.Status, st.Problem)
+		if st.State == "waiting" && st.Due != 0 {
+			st.State = "checkpoint"
 		}
 	}
 	return f, nil
+}
+
+func workflowStepState(status, execution, decision, problem string) string {
+	if problem != "" {
+		return "invalid_input"
+	}
+	if status == "stopped" && (execution == "queued" || execution == "retrying") {
+		return "stopped"
+	}
+	if execution != "" {
+		return execution
+	}
+	return decision
 }
 
 func (f workflow) hash() string {
@@ -175,6 +193,9 @@ func (f workflow) hash() string {
 			hash = st.TemplateHash
 		}
 		parts = append(parts, st.Name, st.Parents, hash)
+		if st.Checkpoint != "none" {
+			parts = append(parts, schemaMap{"checkpoint": st.Checkpoint})
+		}
 		if len(st.Bindings) > 0 {
 			parts = append(parts, st.Bindings)
 		}
@@ -221,6 +242,11 @@ func createWorkflow(ctx context.Context, tx *sql.Tx, d *catalog.Deployment, p ca
 				return "", err
 			}
 		}
+		if mode := actions[st.Action].Checkpoint(st.Checkpoint); mode != "none" {
+			if _, err = tx.Exec("INSERT INTO workflow_checkpoints(action_id,mode) VALUES(?,?)", v.ID, mode); err != nil {
+				return "", err
+			}
+		}
 		parents, _ := json.Marshal(st.Depends)
 		if _, err = tx.Exec("INSERT INTO workflow_steps VALUES(?,?,?,?)", id, st.ID, string(parents), v.ID); err != nil {
 			return "", err
@@ -256,7 +282,7 @@ func (f workflow) current(d *catalog.Deployment) bool {
 	for _, st := range f.Steps {
 		v := st.View
 		a, ok := actions[v.Type]
-		if !ok || !d.AllowsStep(f.Owner, a, v.Envelope.ConnectionID) || !v.current(a, d) {
+		if !ok || a.Checkpoint(st.Checkpoint) != st.Checkpoint || !d.AllowsStep(f.Owner, a, v.Envelope.ConnectionID) || !v.current(a, d) {
 			return false
 		}
 		if st.TemplateHash == "" {
@@ -277,7 +303,7 @@ func (s *Store) workflowRequest(ctx context.Context, d *catalog.Deployment, p ca
 	if err != nil {
 		return unavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var prior, fingerprint string
 	if plan != nil {
 		raw, err := json.Marshal(plan)
@@ -311,7 +337,10 @@ func (s *Store) workflowRequest(ctx context.Context, d *catalog.Deployment, p ca
 		if !d.AllowsStep(p, actions[st.View.Type], st.View.Envelope.ConnectionID) {
 			return unavailable
 		}
-		row := schemaMap{"id": st.Name, "status": st.State}
+		row := schemaMap{"id": st.Name, "status": st.State, "checkpoint": st.Checkpoint}
+		if st.State == "checkpoint" {
+			row["checkpoint_deadline"] = time.UnixMilli(st.Due).UTC()
+		}
 		if out, err := published(ctx, tx, d, p, st.View.ID); err != nil {
 			return unavailable
 		} else if len(out) > 0 {

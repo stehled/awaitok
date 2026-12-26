@@ -17,7 +17,8 @@ It checks three contracts.
 
 1. [Invoice](invoice.create.json) returns a number and a generated PDF. A second
    Workflow tries to claim that file and is denied.
-2. [Email](email.send.json) receives the edited subject `Receipt FV-42 ready` and a signed
+2. AwaitOK holds [Email](email.send.json) for a checkpoint. The reviewer
+   sees the final subject and a PDF preview link. After approval, Email receives the edited subject `Receipt FV-42 ready` and a signed
    manifest. The test fetches the exact PDF using the email delivery's grant.
 3. [Chat](chat.send.json) waits through an overdue email result. The test
    confirms the email and resumes the Workflow before accepting the message.

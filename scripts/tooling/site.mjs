@@ -87,6 +87,7 @@ const groups = {
     "docs/configuration.md": "Actions and contracts",
     "docs/connections.md": "Accounts and permissions",
     "docs/rules.md": "Approval rules",
+    "docs/workflows.md": "Workflows and checkpoints",
     "docs/attachments.md": "File attachments",
     "examples/README.md": "Configuration examples",
   },

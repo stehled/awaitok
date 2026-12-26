@@ -154,3 +154,132 @@ summary { color: var(--accent); min-height: 46px; }
   background: var(--soft);
   color: var(--accent);
 }
+
+.history-flow { margin-bottom: .75rem; padding-bottom: .35rem; }
+.history-flow a { color: var(--ink); text-decoration: none; }
+.history-flow .identity { flex: 1; }
+.history-flow a:hover strong { text-decoration: underline; }
+.history-flow .row > .icon { color: var(--muted); }
+.history-step { padding: .8rem 0; border-top: 1px solid var(--border); }
+.history-flow summary { font-size: .92rem; }
+.workflow-body { margin-block: 1.5rem; }
+.workflow-steps { min-width: 0; }
+.workflow-step:first-child { margin-top: 0; }
+.workflow-step:last-child { margin-bottom: 0; }
+.plan { margin-top: 1.5rem; min-width: 0; }
+#plan-title { scroll-margin-top: 1rem; }
+@media (min-width: 75rem) {
+  .workflow:has(.plan) { --width: 88rem; }
+  .workflow-body:has(.plan) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24rem;
+    align-items: start;
+    gap: 2rem;
+  }
+  .plan-link { display: none; }
+  .plan { position: sticky; top: 1rem; margin-top: 0; padding: 1.25rem; }
+  .plan .graph-scroll { max-height: max(12rem, 100dvh - 13rem); }
+}
+.plan h2 { margin-bottom: .75rem; }
+.graph-scroll { overflow: auto; max-height: 60vh; }
+.graph, .graph-layer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.graph {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+  flex-direction: column;
+  gap: 2.8rem;
+  padding: .5rem 1rem;
+}
+.graph-layer { gap: .65rem; }
+.graph svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.graph svg path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.graph .arrowheads { marker-end: url(#arrow); }
+.graph a {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  width: clamp(7rem, 35vw, 9rem);
+  gap: .4rem;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--ink);
+  text-align: center;
+  padding: .85rem .5rem;
+  border-radius: .8rem;
+  text-decoration: none;
+}
+.graph a:hover, .graph a:focus-visible { border-color: var(--accent); background: var(--soft); }
+.graph .state[data-state="waiting"] { background: var(--surface); color: var(--muted); }
+.history-flow small { text-align: end; }
+.graph a > small { font-size: .8rem; }
+.graph[data-drawn] small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.workflow-step h2 { scroll-margin-top: 1rem; }
+.workflow-step h2:target { color: var(--accent); }
+@media (max-width: 46rem) {
+  .graph a { font-size: .92rem; }
+  .graph .state { padding-inline: .4rem; }
+  .history-flow .row > .icon { display: none; }
+  .history-flow small { flex-basis: 100%; text-align: start; }
+}
+
+.variable-field { margin: 1.15rem 0; }
+.variable-input, .variable-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+.variable-input {
+  margin-top: .35rem;
+  padding: .7rem;
+  border: 1px solid var(--muted);
+  border-radius: .5rem;
+  min-height: 3.5rem;
+  line-height: 1.9;
+}
+.variable-input[aria-label="/body"] { min-height: 8rem; }
+.variable-field select {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: .9rem;
+  border-color: var(--border);
+}
+.variable-field .row select { min-height: 2.5rem; }
+.variable, .editor .variable {
+  display: inline;
+  margin: 0 .1rem;
+  padding: .16rem .42rem;
+  min-height: 0;
+  max-width: 100%;
+  border-radius: .4rem;
+  background: var(--soft);
+  color: var(--accent);
+  border: 1px solid currentColor;
+  font: 600 .88rem/1.5 ui-monospace, monospace;
+  vertical-align: baseline;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.variable:is(:focus, [aria-pressed="true"]) { background: var(--accent); color: var(--button-ink); }
+.variable-info [hidden] { display: none; }
+.variable-info:not([hidden]), .variable-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: .5rem;
+  color: var(--muted);
+  font-size: .88rem;
+}
+.variable-info span { flex: 1 1 12rem; }
+.variable-info button { min-height: 2.5rem; padding: .3rem .6rem; margin: 0; }
+.variable-source span { display: block; }

@@ -35,12 +35,18 @@ func newFlowFixture(t *testing.T) *flowFixture {
 	d.WorkflowActions = []string{"note.create"}
 	x := &flowFixture{t: t, d: d, owner: d.Roles["operator"][0], path: filepath.Join(t.TempDir(), "flows.db")}
 	x.restart()
-	t.Cleanup(func() { x.Close() })
+	t.Cleanup(func() {
+		if err := x.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return x
 }
 func (x *flowFixture) restart() {
 	if x.Store != nil {
-		x.Close()
+		if err := x.Close(); err != nil {
+			x.t.Fatal(err)
+		}
 	}
 	var err error
 	x.Store, err = Open(x.path)
@@ -675,5 +681,48 @@ func TestWorkflowHistoryAliases(t *testing.T) {
 	body := x.review("/history", nil, 200)
 	if !strings.Contains(body, "/history/"+root) || strings.Contains(body, "Private alias") || strings.Contains(body, owner.Subject) || strings.Contains(body, owner.Issuer) {
 		t.Fatal("retry-only history must show the delivery without the proposer")
+	}
+}
+
+func TestWorkflowHistoryGrouping(t *testing.T) {
+	x := newFlowFixture(t)
+	path := func() string {
+		return "/workflows/" + x.call("propose_workflow", diamond(), false)["workflow_id"].(string)
+	}
+	older := path()
+	x.decide(strings.TrimPrefix(older, "/workflows/"), "reject")
+	action := x.call("propose_note_create", schemaMap{"connection": "personal", "payload": schemaMap{"title": "test", "content": "standalone"}}, false)
+	solo := "/history/" + action["action_id"].(string)
+	newer := path()
+	if strings.Contains(x.review("/history", nil, 200), newer) {
+		t.Fatal("pending workflow in history")
+	}
+	x.decide(strings.TrimPrefix(newer, "/workflows/"), "approve")
+	body := x.review("/history", nil, 200)
+	if strings.Count(body, "history-flow") != 2 || strings.Count(body, "history-step") != 8 || !strings.Contains(body, solo) || strings.Index(body, newer) > strings.Index(body, solo) || strings.Index(body, solo) > strings.Index(body, older) {
+		t.Fatal("expected one entry per submission, newest first")
+	}
+	for _, q := range []string{"status=running", "status=running&type=note.create&account=personal", "execution=queued"} {
+		body = x.review("/history?"+q, nil, 200)
+		if !strings.Contains(body, newer) || strings.Contains(body, older) || strings.Contains(body, solo) || !strings.Contains(body, "1 matching") {
+			t.Errorf("wrong match for %s", q)
+		}
+	}
+	for range 23 {
+		x.decide(strings.TrimPrefix(path(), "/workflows/"), "reject")
+	}
+	first := x.review("/history", nil, 200)
+	second := x.review("/history?page=2", nil, 200)
+	if !strings.Contains(first, "Page 1 of 2") || strings.Contains(first, older) || !strings.Contains(first, solo) || !strings.Contains(second, older) || strings.Contains(second, solo) {
+		t.Fatal("pagination split a workflow")
+	}
+}
+
+func TestWorkflowGraph(t *testing.T) {
+	x := newFlowFixture(t)
+	id := x.call("propose_workflow", diamond(), false)["workflow_id"].(string)
+	body := x.review("/workflows/"+id, nil, 200)
+	if strings.Count(body, `class="graph-layer"`) != 3 || strings.Count(body, `data-parents="root"`) != 2 || !strings.Contains(body, `data-step="join" data-parents="left right"`) || strings.Index(body, `href="#step-root"`) > strings.Index(body, `href="#step-join"`) {
+		t.Fatal("incorrect fork or join")
 	}
 }

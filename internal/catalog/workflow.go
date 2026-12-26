@@ -45,7 +45,19 @@ type Plan struct {
 	Steps     []Step `json:"steps"`
 	RequestID string `json:"request_id,omitempty"`
 }
+
+// Checkpoint returns the stricter of the deployment policy and the request.
+func (a Action) Checkpoint(request string) string {
+	for _, mode := range []string{"always", "after_resolution"} {
+		if a.Workflow.Checkpoint == mode || request == mode {
+			return mode
+		}
+	}
+	return "none"
+}
+
 type Step struct {
+	Checkpoint string         `json:"checkpoint,omitempty"`
 	Bindings   map[string]any `json:"bindings,omitempty"`
 	ID         string         `json:"id"`
 	Action     string         `json:"action"`

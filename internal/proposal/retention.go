@@ -192,6 +192,9 @@ func (s *Store) expireMetadata(ctx context.Context) error {
 	now := reviewNow().UnixMilli()
 	for _, q := range []string{
 		`UPDATE workflows SET status='expired',ended=expires WHERE status='pending' AND expires<=?`,
+		`UPDATE workflows SET status='stopped',ended=?1 WHERE status IN ('running','paused') AND EXISTS (
+ SELECT 1 FROM workflow_steps s JOIN workflow_checkpoints c USING(action_id) JOIN actions a ON a.id=s.action_id
+ WHERE s.workflow_id=workflows.id AND a.status='waiting' AND c.due<=?1)`,
 		`UPDATE workflows SET status='stopped',ended=?1 WHERE status='paused' AND paused_at<=?1-
  (SELECT min(r.unresolved) FROM workflow_steps s JOIN actions a ON a.id=s.action_id JOIN retention r USING(type) WHERE s.workflow_id=workflows.id)`,
 		`UPDATE workflows SET replay_until=ended+(SELECT min(r.replay) FROM workflow_steps s JOIN actions a ON a.id=s.action_id JOIN retention r USING(type) WHERE s.workflow_id=workflows.id),

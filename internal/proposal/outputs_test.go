@@ -216,3 +216,37 @@ func TestWorkflowBindings(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkflowVariableEdits(t *testing.T) {
+	x := outputFixture(t)
+	plan := diamond()
+	plan.Steps = plan.Steps[1:]
+	path := "/workflows/" + x.call("propose_workflow", plan, false)["workflow_id"].(string)
+	edit := func(parts string, code int) {
+		t.Helper()
+		h, err := Review(x.d, x.Store, x.verify)
+		if err != nil {
+			t.Fatal(err)
+		}
+		editor := x.request(h, path+"?edit=left", nil, 200)
+		if !strings.Contains(editor, `data-variable-editor="/title"`) || strings.Contains(editor, `data-variable-editor="/content"`) {
+			t.Fatal("incorrect variable scope")
+		}
+		form := formFor(editor, "edit:left")
+		form.Set("parts:/title", parts)
+		x.request(h, path, form, code)
+	}
+	for _, bad := range []string{`[{"step":"root","path":"/internal"}]`, `[{"step":"right","path":"/number"}]`, `[{"step":"root","path":"/number","extra":true}]`, `[]`, `["left"]`, `[null]`} {
+		edit(bad, 422)
+	}
+	edit(`[{"step":"root","path":"/number"}," suffix"]`, 303)
+	x.count("workflow_bindings", 1)
+	edit(`["prefix ",{"step":"root","path":"/number"}]`, 303)
+	edit(`[""]`, 422)
+	edit(`["{{root.number}}"]`, 303)
+	x.count("workflow_bindings", 0)
+	x.restart()
+	if body := x.review(path, nil, 200); !strings.Contains(body, "{{root.number}}") || !strings.Contains(body, "Revision 4") {
+		t.Fatal("literal or revision lost")
+	}
+}

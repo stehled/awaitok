@@ -6,6 +6,10 @@ A Workflow approval covers the entire dependency graph and fixed inputs in one r
 
 An invoice number may be unknown at review time, so a Workflow approval binds the fixed inputs and each permitted substitution to its exact producing Step and destination. Keep ordinary Approval specific to a concrete Revision, record how each resolved Revision follows from the Workflow approval, and require authenticated success before using an output or releasing a dependent Step.
 
+## Checkpoints
+
+The reviewed plan includes the stricter of the requested and configured Checkpoint modes. AwaitOK resolves the inputs once and stores the concrete Revision before requesting a decision. A Checkpoint gates delivery of that Revision. Other eligible Steps can proceed. Rejection or expiry stops remaining work because the graph has no semantics for skipping a required dependency. Executors use the same output contract inside and outside Workflows.
+
 ## Consequences
 
 The Approver trusts a specified Executor to supply a value. Show that trust explicitly during review and let the deployment restrict the flow between accounts. An unresolved prohibition still prevents approval under [ADR 0004](0004-rule-precedence.md). A delivery acknowledgment alone cannot release work under [ADR 0002](0002-delivery-acknowledgment.md).

@@ -6,6 +6,19 @@ Start with the [v1 protocol](webhook.md) and [local note receiver](../examples/l
 
 See also the [Python and TypeScript SDKs](executor-sdks.md) for signature-only delivery.
 
+## Returning data to AwaitOK
+
+An executor handles one Action at a time. When its contract declares
+`outputSchema`, persist the result alongside the execution receipt and
+[report the declared outputs](workflows.md#report-outputs-from-an-executor)
+on success, including for standalone Actions. Reserve generated files for
+that execution before reporting their IDs. AwaitOK resolves references and
+collects any further approvals. The executor needs no workflow credentials.
+
+Treat every input as untrusted even after approval. Use parameterized queries
+and pass arguments separately to a fixed executable. Avoid interpolating
+payload fields into shell commands or evaluating them as templates.
+
 ## Verify and authorize
 
 The public Go package consumes the bounded body. This example uses a previously loaded raw ML-DSA public key and a trusted external URL.

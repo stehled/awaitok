@@ -120,8 +120,11 @@ func (d *Deployment) validateTransfers() error {
 				}) {
 				return fmt.Errorf("file transfer requires file array and Files API")
 			}
-		} else if !dest.Scalar() || src.Type != dest.Type && !(src.Type == "integer" && dest.Type == "number") {
-			return fmt.Errorf("incompatible transfer %v", t)
+		} else {
+			widensInteger := src.Type == "integer" && dest.Type == "number"
+			if !dest.Scalar() || src.Type != dest.Type && !widensInteger {
+				return fmt.Errorf("incompatible transfer %v", t)
+			}
 		}
 		for _, rule := range a.Rules {
 			if rule.Decision != "reject" {

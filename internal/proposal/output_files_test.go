@@ -74,9 +74,11 @@ func TestWorkflowInvoice(t *testing.T) {
 				t.Fatal("missing email editors")
 			}
 			form := formFor(editor, "edit:email")
-			form.Set("text:0:/subject", "Receipt ")
-			form.Set("text:2:/subject", " ready")
-			form.Set("edit:/body", "New message")
+			if !strings.Contains(editor, `data-variable-editor="/body"`) || !strings.Contains(editor, `data-variable-editor="/subject"`) {
+				t.Fatal("missing variable picker")
+			}
+			form.Set("parts:/subject", `["Receipt ",{"step":"invoice","path":"/number"}," ready"]`)
+			form.Set("parts:/body", `["New message ",{"step":"invoice","path":"/number"}," / ",{"step":"invoice","path":"/number"}," {{invoice.number}}"]`)
 			form.Set("text:0:/files", "forged")
 			x.request(h, path, form, 422)
 			form.Del("text:0:/files")
@@ -170,8 +172,26 @@ func TestWorkflowInvoice(t *testing.T) {
 	report(invoice, "FV-42", file, 201)
 	report(invoice, "FV-42", file, 200)
 	x.restart()
+	x.count("outbox", 2)
+	body := x.review("/workflows/"+id, nil, 200)
+	if !strings.Contains(body, "Receipt FV-42 ready") || !strings.Contains(body, file+"?preview=1") || !strings.Contains(body, "checkpoint:email") {
+		t.Fatal("missing email checkpoint or PDF preview")
+	}
+	h, err := Review(d, x.Store, x.verify)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/workflows/" + id
+	form := formFor(x.request(h, path, nil, 200), "checkpoint:email")
+	grants := d.Connections["office"].Grants
+	readers := grants["read_files"]
+	delete(grants, "read_files")
+	x.request(h, path, form, 409)
+	x.count("outbox", 2)
+	grants["read_files"] = readers
+	x.request(h, path, form, 303)
 	email := deliver("office")
-	if len(email.Files) != 1 || email.Files[0].ID != file || email.Files[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(pdf))) || !strings.Contains(string(email.Payload), "Receipt FV-42 ready") || !strings.Contains(string(email.Payload), "New message") {
+	if len(email.Files) != 1 || email.Files[0].ID != file || email.Files[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(pdf))) || !strings.Contains(string(email.Payload), "Receipt FV-42 ready") || !strings.Contains(string(email.Payload), "New message FV-42 / FV-42 {{invoice.number}}") {
 		t.Fatal(string(email.Payload), email.Files)
 	}
 	fetch := func(token string, want int) {
@@ -208,6 +228,18 @@ func TestWorkflowInvoice(t *testing.T) {
 		t.Fatal(status)
 	}
 	t.Log(string(data))
+	// All selected criteria must hold on one Step of the authorized Workflow.
+	link := "/workflows/" + id
+	if body := x.review("/history?type=email.send&account=office&execution=executed", nil, 200); !strings.Contains(body, link) || !strings.Contains(body, "3 of 3 executed") {
+		t.Fatal("missing matching workflow")
+	}
+	if body := x.review("/history?type=email.send&account=billing", nil, 200); strings.Contains(body, link) {
+		t.Fatal("filters matched different steps")
+	}
+	delete(d.Connections["office"].Grants, "history")
+	if body := x.review("/history", nil, 200); strings.Contains(body, link) || strings.Contains(body, plan.Title) || !strings.Contains(body, "/history/"+invoice.ActionID) {
+		t.Fatal("partial access must expose only authorized actions")
+	}
 }
 
 func TestWorkflowSignedUploadExpiry(t *testing.T) {

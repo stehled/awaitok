@@ -105,7 +105,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		s.renderList(w, r, pages, webui.InboxPage, allowed, allowed, d)
+		s.renderList(w, r, pages, webui.InboxPage, allowed, grantedActions(d, p, "history"), d)
 	})
 	mux.HandleFunc("GET /actions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := verify(r)
@@ -211,7 +211,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 		required := a.Approval.RequireConfirmation
 		switch {
 		case op == "edit":
-			fields, err := saveEdit(ctx, tx, p, view, a, roles, f, false)
+			fields, err := saveEdit(ctx, tx, p, view, a, roles, f, bindingChanges{})
 			if len(fields) > 0 {
 				page := view.page(d)
 				page.CanReadFiles = canRead(d, p, view.Type, view.Envelope.ConnectionID)
