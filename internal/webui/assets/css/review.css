@@ -124,3 +124,33 @@ summary { color: var(--accent); min-height: 46px; }
 @media (max-height: 30rem) {
   .decisions { position: static; }
 }
+
+.workflow-step { margin-block: 1.5rem 2rem; }
+.workflow-step + .workflow-step {
+  border-top: 1px solid var(--border);
+  padding-top: 1.5rem;
+}
+.workflow-step h2 code { color: var(--muted); }
+.workflow-step > .meta { display: block; margin-top: .25rem; }
+.workflow-step .review { margin-top: 1rem; align-items: start; }
+.bindings { border-top: 1px solid var(--border); padding-top: 1rem; margin-top: .75rem; }
+.bindings dd { white-space: normal; }
+.bindings code { white-space: pre-wrap; }
+.bindings .warning { font-size: 1rem; margin-bottom: 0; }
+
+.text-binding {
+  min-width: 0;
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  padding: 0 1rem;
+}
+.text-binding legend { font-weight: 650; padding-inline: .35rem; }
+.text-binding .hint { display: block; margin-block: .4rem .8rem; }
+.fixed-input {
+  margin-bottom: 1rem;
+  padding: .6rem .8rem;
+  border-radius: .5rem;
+  background: var(--soft);
+  color: var(--accent);
+}

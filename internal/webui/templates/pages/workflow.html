@@ -1,0 +1,112 @@
+{{define "page.workflow"}}
+{{template "layout.header" "Workflow"}}
+<main id="content">
+  {{if eq .Status "pending"}}<a class="back" href="/">{{template "icon" "back"}}Inbox</a>
+  {{else}}<a class="back" href="/history">{{template "icon" "back"}}History</a>{{end}}
+  <div class="row">
+    <h1><bdi>{{or .Title "Workflow"}}</bdi></h1>
+    <span class="state" data-state="{{.Status}}">{{.Status}}</span>
+  </div>
+  <div class="meta">
+    <span>Workflow · {{len .Steps}} {{if eq (len .Steps) 1}}step{{else}}steps{{end}}</span>
+    <span>Revision {{.Revision}}</span>
+    {{if eq .Status "pending"}}{{template "component.due" .}}{{end}}
+  </div>
+  <details class="byline">
+    <summary>Proposed by <bdi>{{or .Alias .Owner}}</bdi> · #{{printf "%.8s" .ID}}</summary>
+    {{if .Alias}}<div>Subject · <bdi>{{.Owner}}</bdi></div>{{end}}
+    <div>Issuer · <bdi>{{.Issuer}}</bdi></div>
+    <div class="identifier">Workflow ID · <code data-copy>{{.ID}}</code></div>
+  </details>
+  {{if eq .Status "paused"}}<p class="warning">New deliveries are paused. Check the step results before continuing. In-flight work may still complete.</p>{{end}}
+  {{range .Steps}}
+  <section class="workflow-step" aria-labelledby="step-{{.Name}}">
+    <div class="row">
+      <h2 id="step-{{.Name}}">{{.Name}} · <code>{{.Action.Type}}</code></h2>
+      <span class="state" data-state="{{.State}}">{{.State}}</span>
+    </div>
+    <p class="meta">{{if .Parents}}After successful execution of <strong>{{.Parents}}</strong>{{else}}Starts on approval{{end}}</p>
+    {{if .Problem}}<p class="warning">{{.Problem}}. This step was not sent.</p>{{end}}
+    <div class="review">
+      <section class="panel payload">
+        {{template "component.payload" .Action}}
+        {{if .Bindings}}
+        <div class="bindings">
+          <h3>Inputs from earlier steps</h3>
+          <dl>
+          {{range .Bindings}}
+            <dt><code>{{.Path}}</code></dt>
+            <dd>
+              {{range .Parts}}
+                {{if .Literal}}<code><bdi>{{.Literal}}</bdi></code>{{else}}<strong>From {{.Step}} · {{.Account}} · <bdi>{{.Path}}</bdi></strong>{{end}}
+              {{end}}
+              {{if and .Files (eq $.Status "pending")}}
+                <p class="warning">This file will be generated after approval. You are authorizing its delivery without seeing the contents.</p>
+              {{end}}
+            </dd>
+          {{end}}
+          </dl>
+        </div>
+        {{end}}
+        {{if and .CanEdit (not $.Editing) (not $.Confirmation)}}<a class="back" href="/workflows/{{$.ID}}?edit={{.Name}}#editor">Edit step</a>{{end}}
+        {{if ne $.Status "pending"}}<a class="back" href="/history/{{.Action.ID}}">Step history</a>{{end}}
+      </section>
+      <section class="panel account">{{template "component.account" .Action}}</section>
+    </div>
+    {{if eq $.Editing .Name}}
+    <section id="editor" class="editing panel">
+      <h2>Edit payload</h2>
+      <form class="editor" method="post" action="/workflows/{{$.ID}}">
+        {{template "component.version" $}}
+        {{range $field := .Bindings}}
+          {{if .EditParts}}
+          <fieldset class="text-binding">
+            <legend>{{.Path}}</legend>
+            <small class="hint">Edit the text around the fixed values. Include spaces where needed.</small>
+            {{range $i, $part := .EditParts}}
+              {{if .Step}}
+                <div class="fixed-input">From <strong>{{.Step}}</strong> · {{.Account}} · <code>{{.Path}}</code></div>
+              {{else}}
+                <label>{{if eq $i 0}}Text before{{else if lt $i (len (slice $field.EditParts 1))}}Text between{{else}}Text after{{end}}
+                  <textarea rows="1" name="text:{{$i}}:{{$field.Path}}">
+{{.Literal}}</textarea>
+                </label>
+              {{end}}
+            {{end}}
+          </fieldset>
+          {{end}}
+        {{end}}
+        {{template "component.editor-fields" .Action}}
+        <p>Saving creates a pending revision. Review it before approving.</p>
+        <button name="decision" value="edit:{{.Name}}">Save new revision</button>
+      </form>
+      <a class="back" href="/workflows/{{$.ID}}">Discard edits</a>
+    </section>
+    {{end}}
+  </section>
+  {{end}}
+  {{if .Events}}
+  <details class="panel">
+    <summary>{{template "icon" "history"}} Workflow history</summary>
+    {{range .Events}}<p>{{.Timestamp}} · Revision {{.Revision}} · {{.Event}} · {{template "component.actor" .}}</p>{{end}}
+  </details>
+  {{end}}
+  {{if and (not .Editing) (or (eq .Status "pending") .CanManage)}}
+  <form class="decisions" method="post" action="/workflows/{{.ID}}">
+    {{template "component.version" .}}
+    {{if .CanManage}}
+      <button class="reject" name="decision" value="stop">{{template "icon" "cross"}}Stop remaining work</button>
+      {{if .CanResume}}<button name="decision" value="resume">{{template "icon" "check"}}Resume workflow</button>{{end}}
+    {{else if .Confirmation}}
+      <input type="hidden" name="confirmation" value="{{.Confirmation}}">
+      <a class="back" href="/workflows/{{.ID}}">Cancel</a>
+      <button name="decision" value="approve">{{template "icon" "check"}}Confirm approval of all {{len .Steps}} steps</button>
+    {{else}}
+      <button class="reject" name="decision" value="reject">{{template "icon" "cross"}}Reject</button>
+      <button name="decision" value="{{if .Confirm}}confirm{{else}}approve{{end}}">{{template "icon" "check"}}Approve all {{len .Steps}} steps</button>
+    {{end}}
+  </form>
+  {{end}}
+</main>
+{{template "layout.footer"}}
+{{end}}

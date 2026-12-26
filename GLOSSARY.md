@@ -71,3 +71,20 @@ A value assigned by AwaitOK when a Connection uses result reporting. Transport r
 **Execution result**
 
 An authenticated callback for one execution ID. The executor reports `succeeded`, `hard_fail` or `soft_fail`. An optional message explains the result to reviewers. Only `soft_fail` requests another attempt and requires certainty that no effect occurred.
+
+## Workflows
+
+**Workflow**:
+A set of **Steps** proposed together for one decision, including which must succeed before others can start.
+
+**Step**:
+One planned operation in a **Workflow** with a chosen **Action type**, **Connection** and inputs.
+
+**Output reference**:
+An instruction to fill a particular input from a named output of an earlier **Step** in the same **Workflow**.
+
+**Workflow revision**:
+An immutable version of a **Workflow** including every **Step**, dependency, fixed value and **Output reference** presented for review.
+
+**Workflow approval**:
+Permission to carry out one **Workflow revision** using only the reviewed inputs and substitutions.

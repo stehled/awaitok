@@ -71,7 +71,14 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 		key := actionConnection{v.Type, v.Connection}
 		a, canRetry := retryable[key]
 		_, v.Audited = audited[key]
-		canRetry = canRetry && v.Delivery != ""
+		if canRetry {
+			var managed bool
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM workflow_steps WHERE action_id=?)", v.ID).Scan(&managed); err != nil {
+				http.Error(w, "unavailable", 500)
+				return
+			}
+			canRetry = !managed && v.Delivery != ""
+		}
 		if err != nil || !v.Audited && !canRetry || r.Method == http.MethodPost && !canRetry {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
@@ -89,7 +96,7 @@ func (s *Store) operations(mux *http.ServeMux, d *catalog.Deployment, verify Ver
 		v.ReportsResults = d.Connections[v.Connection].ResultURL != ""
 		if v.Audited {
 			v.CanReadFiles = canRead(d, p, v.Type, v.Connection)
-			err = loadHistory(&v, ctx, tx)
+			err = loadHistory(&v, ctx, tx, d)
 		}
 		if err == nil && v.Delivery != "" {
 			err = loadAttempts(&v, ctx, tx)
@@ -118,7 +125,7 @@ func loadOperation(ctx context.Context, tx *sql.Tx, id string) (webui.Operation,
 	return v, err
 }
 
-func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
+func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx, d *catalog.Deployment) error {
 	if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM uploads WHERE action_id=?)", v.ID).Scan(&v.FilesExpired); err != nil {
 		return err
 	}
@@ -139,6 +146,7 @@ func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx) error {
 		if err := json.Unmarshal(rev.Bytes, &rev.Envelope); err != nil {
 			return err
 		}
+		e.Alias = d.Aliases[e.Issuer][e.Subject]
 		e.Files = rev.Envelope.Files
 		e.Contract, e.Config, e.Payload = rev.Envelope.ContractSHA256, rev.Envelope.ConfigSHA256, string(rev.Envelope.Payload)
 		v.Events = append(v.Events, e)

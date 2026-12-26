@@ -97,7 +97,7 @@ func migrate(db *sql.DB, objects blob.Store) error {
 			return err
 		}
 	}
-	if version > 9 {
+	if version > 10 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if _, err := tx.Exec(schema); err != nil {
@@ -161,6 +161,11 @@ func migrate(db *sql.DB, objects blob.Store) error {
  ALTER TABLE pending_file_deletes ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0;
  CREATE INDEX file_delete_due ON pending_file_deletes(retry_at);
  PRAGMA user_version=9;`); err != nil {
+			return err
+		}
+	}
+	if version < 10 {
+		if _, err := tx.Exec(workflowSchemaSQL); err != nil {
 			return err
 		}
 	}
@@ -291,13 +296,14 @@ CREATE TABLE IF NOT EXISTS outbox (
 );`
 
 type status struct {
-	ExecutionStatus string `json:"execution_status,omitempty"`
-	Reason          string `json:"reason,omitempty"`
-	Message         string `json:"message,omitempty"`
-	DeliveryStatus  string `json:"delivery_status,omitempty"`
-	ReviewURL       string `json:"review_url,omitempty"`
-	ID              string `json:"action_id"`
-	Status          string `json:"status"`
+	Output          map[string]json.RawMessage `json:"output,omitempty"`
+	ExecutionStatus string                     `json:"execution_status,omitempty"`
+	Reason          string                     `json:"reason,omitempty"`
+	Message         string                     `json:"message,omitempty"`
+	DeliveryStatus  string                     `json:"delivery_status,omitempty"`
+	ReviewURL       string                     `json:"review_url,omitempty"`
+	ID              string                     `json:"action_id"`
+	Status          string                     `json:"status"`
 }
 
 // Project deadlines between retention sweeps without triggering writes on reads.

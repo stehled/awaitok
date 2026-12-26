@@ -145,6 +145,9 @@ func run(args []string) error {
 			for _, a := range deployment.Actions {
 				fmt.Println(a.ToolName())
 			}
+			if len(deployment.WorkflowActions) > 0 {
+				fmt.Println("list_action_types\nvalidate_workflow\npropose_workflow\nget_workflow\nwithdraw_workflow")
+			}
 			return nil
 		}
 	}

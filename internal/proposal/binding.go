@@ -80,6 +80,9 @@ func actionsByType(d *catalog.Deployment) map[string]catalog.Action {
 // BlockStale runs before listeners open. A restored configuration must not
 // revive a revision that has already lost its binding.
 func (s *Store) BlockStale(d *catalog.Deployment) error {
+	if err := s.reconcileWorkflows(d); err != nil {
+		return err
+	}
 	actions := actionsByType(d)
 	rows, err := s.db.Query(`SELECT id FROM actions WHERE status IN ('pending','blocked')
  UNION ALL SELECT action_id FROM outbox WHERE delivery_status IN ('queued','retrying','exhausted')`)

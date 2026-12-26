@@ -181,8 +181,25 @@ func (s *Store) expireMetadata(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Stopped workflows never re-enter claim, so their abandoned leases
+	// must expire here. Lease timestamps are transport time in nanoseconds.
+	if _, err := tx.ExecContext(ctx, `UPDATE outbox SET lease_until=0
+ WHERE rowid IN (SELECT o.rowid FROM outbox o JOIN workflow_steps s ON s.action_id=o.action_id
+ JOIN workflows w ON w.id=s.workflow_id
+ WHERE o.lease_until>0 AND o.lease_until<=? AND w.status='stopped' LIMIT 64)`, time.Now().UnixNano()); err != nil {
+		return err
+	}
 	now := reviewNow().UnixMilli()
 	for _, q := range []string{
+		`UPDATE workflows SET status='expired',ended=expires WHERE status='pending' AND expires<=?`,
+		`UPDATE workflows SET status='stopped',ended=?1 WHERE status='paused' AND paused_at<=?1-
+ (SELECT min(r.unresolved) FROM workflow_steps s JOIN actions a ON a.id=s.action_id JOIN retention r USING(type) WHERE s.workflow_id=workflows.id)`,
+		`UPDATE workflows SET replay_until=ended+(SELECT min(r.replay) FROM workflow_steps s JOIN actions a ON a.id=s.action_id JOIN retention r USING(type) WHERE s.workflow_id=workflows.id),
+ audit_until=ended+(SELECT min(r.audit_ms) FROM workflow_steps s JOIN actions a ON a.id=s.action_id JOIN retention r USING(type) WHERE s.workflow_id=workflows.id)
+ WHERE ended<=? AND replay_until IS NULL`,
+		`UPDATE workflows SET request_id=NULL WHERE request_id IS NOT NULL AND replay_until<=?`,
+		`DELETE FROM workflow_events WHERE workflow_id IN (SELECT id FROM workflows WHERE audit_until<=?)`,
+		`UPDATE workflows SET audit_until=NULL,approver_subject='',approver_issuer='' WHERE audit_until<=?`,
 		`UPDATE result_deadlines SET alerted=1 WHERE execution_id IN
  (SELECT execution_id FROM result_deadlines WHERE alerted=0 AND due<=? ORDER BY due LIMIT 64)`,
 		`DELETE FROM download_nonces WHERE expires<=?/1000`,

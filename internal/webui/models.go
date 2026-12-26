@@ -71,11 +71,11 @@ type Operation struct {
 }
 
 type AuditEvent struct {
-	Message                                                 string
-	Attempt                                                 bool
-	Files                                                   []webhook.File
-	Event, Issuer, Subject, Hash, Contract, Config, Payload string
-	Revision, At                                            int64
+	Message                                                        string
+	Attempt                                                        bool
+	Files                                                          []webhook.File
+	Event, Issuer, Subject, Alias, Hash, Contract, Config, Payload string
+	Revision, At                                                   int64
 }
 
 func (e AuditEvent) Timestamp() string { return time.UnixMilli(e.At).UTC().Format(time.RFC3339Nano) }
@@ -150,4 +150,28 @@ func (a Action) Attachments() Attachments {
 
 func (o Operation) Attachments(event AuditEvent) Attachments {
 	return Attachments{o.ID, event.Revision, event.Files, o.CanReadFiles, o.FilesExpired}
+}
+
+type WorkflowPage struct {
+	Item
+	Title, Owner, Issuer, Alias, CSRF, Hash, Editing, Confirmation string
+	Confirm, CanManage, CanResume                                  bool
+	Steps                                                          []WorkflowStepPage
+	Events                                                         []AuditEvent
+}
+type WorkflowStepPage struct {
+	Name, Parents, State, Problem string
+	Bindings                      []BindingPreview
+	CanEdit                       bool
+	Action                        Action
+}
+
+type BindingPreview struct {
+	Path      string
+	Parts     []BindingPart
+	EditParts []BindingPart
+	Files     bool
+}
+type BindingPart struct {
+	Literal, Step, Account, Path string
 }

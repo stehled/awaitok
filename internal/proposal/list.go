@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -63,12 +64,23 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 	}
 	defer func() { _ = tx.Rollback() }()
 	now, scope := reviewNow().UnixMilli(), scopes(grants)
+	n, _ := strconv.ParseInt(r.URL.Query().Get("workflows"), 10, 32)
+	flowPage := max(1, int(n))
+	flows, total, err := workflowList(ctx, tx, name == webui.InboxPage, scopes(audited), now, (flowPage-1)*webui.PageSize)
+	if err != nil {
+		http.Error(w, "workflows unavailable", 500)
+		return
+	}
 	var version string
 	if name == webui.InboxPage {
 		version, err = inboxVersion(ctx, tx, now, scope)
 		if err != nil {
 			http.Error(w, "inbox unavailable", http.StatusInternalServerError)
 			return
+		}
+		if len(flows) > 0 {
+			raw, _ := json.Marshal([]any{total, flows})
+			version = digest(append([]byte(version), raw...))
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("AwaitOK-Inbox-Version", version)
@@ -86,6 +98,17 @@ func (s *Store) renderList(w http.ResponseWriter, r *http.Request, pages *webui.
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return
 	}
+	for i, flow := range flows {
+		flows[i].Alias = d.Aliases[flow.Issuer][flow.Proposer]
+	}
+	page.Workflows = flows
+	page.WorkflowTotal = total
+	if flowPage > 1 {
+		page.WorkflowPrevious = r.URL.Path + "?workflows=" + strconv.Itoa(flowPage-1)
+	}
+	if total > flowPage*webui.PageSize {
+		page.WorkflowNext = r.URL.Path + "?workflows=" + strconv.Itoa(flowPage+1)
+	}
 	page.Demo = d.Access.Demo
 	page.Fingerprint = version
 	pages.Render(w, name, page)
@@ -95,7 +118,7 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 	var page webui.List
 	status, execution, order := reviewStatus, executionState, "a.rowid DESC"
 	from := " FROM actions a"
-	where := " WHERE (a.type,a.connection_id) IN (SELECT kind,account FROM allowed)"
+	where := " WHERE a.status<>'waiting' AND (a.type,a.connection_id) IN (SELECT kind,account FROM allowed)"
 	args := []any{now, scope}
 	if name == webui.InboxPage {
 		status, execution = "a.status", "''"
@@ -172,9 +195,14 @@ func readList(ctx context.Context, tx *sql.Tx, r *http.Request, name, scope stri
 		if err := entries.Scan(dest...); err != nil {
 			return page, err
 		}
-		if name == webui.InboxPage {
+		key := actionConnection{e.Type, e.AccountID}
+		if _, canAudit := audited[key]; name == webui.InboxPage || canAudit {
 			e.Alias = d.Aliases[e.Issuer][e.Proposer]
-			inboxPreview(&e, grants[actionConnection{e.Type, e.AccountID}], envelope)
+		} else {
+			e.Issuer, e.Proposer = "", ""
+		}
+		if name == webui.InboxPage {
+			inboxPreview(&e, grants[key], envelope)
 		}
 		page.Items = append(page.Items, e)
 	}

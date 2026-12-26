@@ -7,7 +7,7 @@ Without browser scripting the forms, filters, pagination, UTC timestamps
 and approval flow still work.
 
 - `templates/layouts/base.html` supplies the HTML shell and stylesheet links.
-- `templates/pages/` contains the four screens. Use a unique `page.*` name.
+- `templates/pages/` contains the screens. Use a unique `page.*` name.
 - `templates/components/` holds reusable `component.*` templates.
 - `assets/css/` contains variables, base rules, components and review styles.
 - `models.go` defines the data exposed to templates. `fields.go` builds the

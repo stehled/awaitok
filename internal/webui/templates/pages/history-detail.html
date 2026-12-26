@@ -17,7 +17,7 @@
       <time>{{.Timestamp}}</time>
       {{if .Message}}<blockquote class="note">{{.Message}}</blockquote>{{end}}
       {{if not .Attempt}}
-      <p>{{if .Issuer}}{{.Subject}} · {{.Issuer}}{{else if .Subject}}Rule · {{.Subject}}{{else}}System{{end}}</p>
+      <p>{{template "component.actor" .}}</p>
       <details>
         <summary>Revision and fingerprints</summary>
         <dl>

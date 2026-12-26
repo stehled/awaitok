@@ -33,3 +33,17 @@ func configureDeadlines(tx *sql.Tx, d *catalog.Deployment) error {
 	}
 	return nil
 }
+
+// Observe every outstanding result in this workflow in the same transaction
+// as dispatch. The workflow_overdue trigger pauses it before we release work.
+func observeWorkflowDeadlines(tx *sql.Tx, id string) (bool, error) {
+	result, err := tx.Exec(`UPDATE result_deadlines SET alerted=1
+ WHERE alerted=0 AND due<=? AND execution_id IN (
+ SELECT x.execution_id FROM workflow_steps s JOIN execution_rounds x ON x.action_id=s.action_id
+ WHERE s.workflow_id=? AND x.outcome IS NULL)`, reviewNow().UnixMilli(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
+}

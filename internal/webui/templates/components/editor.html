@@ -13,6 +13,16 @@
     {{range .Removable}}
       <label><input type="checkbox" name="remove" value="{{.ID}}"> Remove {{.Filename}} · {{.ID}}</label>
     {{end}}
+    {{template "component.editor-fields" .}}
+    <p>Saving creates a pending revision. Review it before approving.</p>
+    <button name="decision" value="edit">Save revision</button>
+  </form>
+  {{end}}
+  <a class="back" href="/actions/{{.ID}}">Discard edits</a>
+</section>
+{{end}}
+
+{{define "component.editor-fields"}}
     {{range $index, $field := .Editors}}
       <label>{{if .Label}}{{.Label}} · {{end}}{{.Path}}
         {{if .Hint}}<small class="hint">{{.Hint}}</small>{{end}}
@@ -30,10 +40,4 @@
         {{end}}
       </label>
     {{end}}
-    <p>Saving creates a pending revision. Review it before approving.</p>
-    <button name="decision" value="edit">Save revision</button>
-  </form>
-  {{end}}
-  <a class="back" href="/actions/{{.ID}}">Discard edits</a>
-</section>
 {{end}}

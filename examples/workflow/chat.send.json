@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "type": "chat.send",
+  "description": "Notify the test recipient.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "to": {
+        "type": "string",
+        "minLength": 1
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "to",
+      "body"
+    ],
+    "additionalProperties": false
+  }
+}

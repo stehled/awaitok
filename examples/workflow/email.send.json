@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "type": "email.send",
+  "description": "Send a test email with a generated invoice.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "to": {
+        "type": "string",
+        "format": "email"
+      },
+      "subject": {
+        "type": "string",
+        "minLength": 1,
+        "x-awaitok-bindable": true
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1
+      },
+      "files": {
+        "type": "array",
+        "maxItems": 1,
+        "items": {
+          "type": "string",
+          "format": "uuid",
+          "x-awaitok-file": {
+            "contentTypes": [
+              "application/pdf"
+            ],
+            "maxBytes": 1048576
+          }
+        },
+        "x-awaitok-bindable": true
+      }
+    },
+    "required": [
+      "to",
+      "subject",
+      "body",
+      "files"
+    ],
+    "additionalProperties": false
+  }
+}

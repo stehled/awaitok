@@ -193,16 +193,32 @@ func (s *Store) claim(ctx context.Context, d *catalog.Deployment, actions map[st
 	var unresolved sql.NullInt64
 	var v detail
 	var destination string
-	err = tx.QueryRowContext(ctx, `SELECT a.id,a.type,o.revision,o.destination,o.envelope,d.hash,o.attempts,o.lease_until,a.unresolved_at
+	var workflowID sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT ws.workflow_id,a.id,a.type,o.revision,o.destination,o.envelope,d.hash,o.attempts,o.lease_until,a.unresolved_at
  FROM outbox o JOIN actions a ON a.id=o.action_id AND a.current_revision=o.revision
  JOIN approval_hashes d ON d.action_id=a.id
+ LEFT JOIN workflow_steps ws ON ws.action_id=a.id
+ LEFT JOIN workflows w ON w.id=ws.workflow_id
  WHERE a.status='approved' AND o.delivery_status IN ('queued','retrying') AND o.lease_until<=?1 AND o.next_attempt_at<=?1
+ AND (ws.workflow_id IS NULL OR w.status='running')
  AND o.destination NOT IN (SELECT value FROM json_each(?2))
  AND a.id NOT IN (SELECT key FROM json_each(?3))
- ORDER BY o.rowid LIMIT 1`, time.Now().UnixNano(), blocked, running).Scan(&v.ID, &v.Type, &v.Revision, &destination, &v.Bytes, &v.Hash, &attempts, &lease, &unresolved)
+ ORDER BY o.rowid LIMIT 1`, time.Now().UnixNano(), blocked, running).Scan(&workflowID, &v.ID, &v.Type, &v.Revision, &destination, &v.Bytes, &v.Hash, &attempts, &lease, &unresolved)
 
 	if err != nil {
 		return v, 0, err
+	}
+	if workflowID.Valid {
+		overdue, err := observeWorkflowDeadlines(tx, workflowID.String)
+		if err != nil {
+			return detail{}, 0, err
+		}
+		if overdue {
+			if err := tx.Commit(); err != nil {
+				return detail{}, 0, err
+			}
+			return detail{}, 0, sql.ErrNoRows
+		}
 	}
 	a := actions[v.Type]
 	state := "queued"

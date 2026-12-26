@@ -15,6 +15,7 @@ go.work.sum
 
 # Local deployments. Keep examples and embedded contracts tracked.
 deployment.json
+!/examples/workflow/deployment.json
 deployment.local.json
 /actions.d/
 /config/

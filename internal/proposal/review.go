@@ -76,6 +76,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 	}
 	mux := http.NewServeMux()
 	secret := []byte(rand.Text())
+	s.workflowReview(mux, d, verify, secret, pages)
 	s.operations(mux, d, verify, secret, pages)
 	if d.Files.Enabled {
 		mux.HandleFunc("GET /actions/{id}/revisions/{revision}/files/{file}", func(w http.ResponseWriter, r *http.Request) { s.download(w, r, d, verify) })
@@ -210,7 +211,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 		required := a.Approval.RequireConfirmation
 		switch {
 		case op == "edit":
-			fields, err := saveEdit(ctx, tx, p, view, a, roles, f)
+			fields, err := saveEdit(ctx, tx, p, view, a, roles, f, false)
 			if len(fields) > 0 {
 				page := view.page(d)
 				page.CanReadFiles = canRead(d, p, view.Type, view.Envelope.ConnectionID)

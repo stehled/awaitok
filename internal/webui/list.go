@@ -13,12 +13,15 @@ type Filter struct {
 }
 
 type List struct {
-	Items                []Entry
-	Fingerprint          string
-	Demo, Filtered       bool
-	Path, Previous, Next string
-	Total, Page, Pages   int
-	Filters              []Filter
+	WorkflowPrevious, WorkflowNext string
+	WorkflowTotal                  int
+	Workflows                      []Entry
+	Items                          []Entry
+	Fingerprint                    string
+	Demo, Filtered                 bool
+	Path, Previous, Next           string
+	Total, Page, Pages             int
+	Filters                        []Filter
 }
 
 const PageSize = 25
@@ -80,3 +83,5 @@ func NewList(path string, query url.Values, groups []Group) List {
 	}
 	return l
 }
+
+func (l List) InboxCount() int { return l.Total + l.WorkflowTotal }

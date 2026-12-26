@@ -3,6 +3,7 @@ package proposal
 import (
 	"awaitok/internal/catalog"
 	"awaitok/pkg/webhook"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -25,6 +26,8 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, 16384)
 		var result webhook.Envelope
 		var outcome, message, tokenHash string
+		var output json.RawMessage
+		var upload *webhook.OutputUpload
 		actor := c.ExecutorAuth.Fingerprint
 		switch c.ExecutorAuth.Mode {
 		case "signature":
@@ -37,9 +40,9 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 			}
 			// A bare string reports the outcome alone.
 			if json.Unmarshal(signed.Payload, &outcome) != nil {
-				outcome, message = parseResult(signed.Payload)
+				outcome, message, output, upload = parseResult(signed.Payload)
 			}
-			if !webhook.ValidOutcome(outcome) {
+			if upload == nil && !webhook.ValidOutcome(outcome) {
 				w.WriteHeader(401)
 				return
 			}
@@ -54,12 +57,13 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 				w.WriteHeader(401)
 				return
 			}
+			result.ConnectionID = id
 			result.ExecutionID = r.Header.Get("AwaitOK-Execution-ID")
 			raw, err := io.ReadAll(r.Body)
 			if err == nil {
-				outcome, message = parseResult(raw)
+				outcome, message, output, upload = parseResult(raw)
 			}
-			if r.Header.Get("Content-Type") != "application/json" || !webhook.ValidOutcome(outcome) {
+			if r.Header.Get("Content-Type") != "application/json" || (upload == nil && !webhook.ValidOutcome(outcome)) {
 				w.WriteHeader(400)
 				return
 			}
@@ -99,11 +103,17 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 		if outcome == "hard_fail" {
 			outcome = "failed"
 		}
+		normalized, ok := normalizeOutput(actions[v.Type], outcome, output)
+		if !ok {
+			w.WriteHeader(400)
+			return
+		}
+		var previous []byte
 		var prior sql.NullString
 		var delivery string
 		var attempts int
-		err = tx.QueryRowContext(ctx, `SELECT r.outcome,o.delivery_status,o.attempts FROM execution_rounds r
-        JOIN outbox o USING(action_id,revision) WHERE r.action_id=? AND r.revision=? AND r.execution_id=?`, v.ID, v.Revision, result.ExecutionID).Scan(&prior, &delivery, &attempts)
+		err = tx.QueryRowContext(ctx, `SELECT r.outcome,o.delivery_status,o.attempts,(SELECT data FROM execution_outputs WHERE execution_id=r.execution_id) FROM execution_rounds r
+        JOIN outbox o USING(action_id,revision) WHERE r.action_id=? AND r.revision=? AND r.execution_id=?`, v.ID, v.Revision, result.ExecutionID).Scan(&prior, &delivery, &attempts, &previous)
 		switch {
 		case err == sql.ErrNoRows:
 			w.WriteHeader(409)
@@ -112,7 +122,7 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 			w.WriteHeader(503)
 			return
 		case prior.Valid:
-			if prior.String != outcome {
+			if prior.String != outcome || !bytes.Equal(previous, normalized) {
 				w.WriteHeader(409)
 				return
 			}
@@ -122,6 +132,23 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 			w.WriteHeader(409)
 			return
 		}
+		if upload != nil {
+			s.reserveOutput(w, r, tx, d, actions[v.Type], result, *upload)
+			return
+		}
+		if normalized != nil && !sealOutputs(tx, actions[v.Type], result.ExecutionID, normalized) {
+			w.WriteHeader(400)
+			return
+		}
+		// Record a missed workflow deadline even if the late callback wins
+		// the race with the sweep. Updating the outcome removes the deadline.
+		_, err = tx.ExecContext(ctx, `UPDATE result_deadlines SET alerted=1
+ WHERE execution_id=? AND alerted=0 AND due<=?
+ AND EXISTS(SELECT 1 FROM workflow_steps WHERE action_id=?)`, result.ExecutionID, reviewNow().UnixMilli(), v.ID)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
 		_, err = tx.ExecContext(ctx, "UPDATE execution_rounds SET outcome=? WHERE execution_id=?", outcome, result.ExecutionID)
 		if err == nil {
 			if outcome == "soft_fail" {
@@ -129,6 +156,9 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 			} else {
 				_, err = tx.ExecContext(ctx, "INSERT INTO execution_results(action_id,revision,outcome) VALUES(?,?,?)", v.ID, v.Revision, outcome)
 			}
+		}
+		if err == nil && normalized != nil {
+			_, err = tx.ExecContext(ctx, "INSERT INTO execution_outputs VALUES(?,?,?)", v.ID, result.ExecutionID, normalized)
 		}
 		var event sql.Result
 		if err == nil {
@@ -140,6 +170,9 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 				_, err = tx.ExecContext(ctx, "INSERT INTO execution_messages(audit_id,execution_id,message) VALUES(?,?,?)", audit, result.ExecutionID, message)
 			}
 		}
+		if err == nil {
+			err = advanceResult(ctx, tx, d, v.ID)
+		}
 		if err != nil || tx.Commit() != nil {
 			w.WriteHeader(503)
 			return
@@ -149,19 +182,29 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 	return mux
 }
 
-// Accept exactly an outcome and an optional message. An invalid report
-// returns an empty outcome.
-func parseResult(raw []byte) (outcome, message string) {
-	var fields map[string]string
+func parseResult(raw []byte) (string, string, json.RawMessage, *webhook.OutputUpload) {
+	var fields map[string]json.RawMessage
+	var outcome, message string
 	if catalog.CheckJSON(raw) != nil || json.Unmarshal(raw, &fields) != nil {
-		return "", ""
+		return "", "", nil, nil
 	}
-	for name := range fields {
-		if name != "outcome" && name != "message" {
-			return "", ""
+	if len(fields) == 1 && fields["upload"] != nil {
+		var upload webhook.OutputUpload
+		dec := json.NewDecoder(bytes.NewReader(fields["upload"]))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&upload) == nil && upload.Path != "" {
+			return "", "", nil, &upload
 		}
 	}
-	return fields["outcome"], webhook.ResultMessage(fields["message"])
+	for k := range fields {
+		if k != "outcome" && k != "message" && k != "output" {
+			return "", "", nil, nil
+		}
+	}
+	if json.Unmarshal(fields["outcome"], &outcome) != nil || fields["message"] != nil && json.Unmarshal(fields["message"], &message) != nil {
+		return "", "", nil, nil
+	}
+	return outcome, webhook.ResultMessage(message), fields["output"], nil
 }
 
 // Only an authenticated assertion that no effect occurred may reopen

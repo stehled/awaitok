@@ -215,6 +215,26 @@
         }
       }
     },
+    "published_outputs": {
+      "type": "array", "uniqueItems": true,
+      "items": { "$ref": "#/$defs/endpoint" }
+    },
+    "workflow_transfers": {
+      "type": "array", "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "from": { "$ref": "#/$defs/endpoint" },
+          "to": { "$ref": "#/$defs/endpoint" }
+        },
+        "required": ["from", "to"]
+      }
+    },
+    "workflow_actions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string" }
+    },
     "actions": {
       "type": "array",
       "items": {
@@ -433,6 +453,15 @@
     }}}
   },
   "$defs": {
+    "endpoint": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "action": { "type": "string" },
+        "connection": { "type": "string" },
+        "path": { "type": "string", "pattern": "^/[^/~]+$" }
+      },
+      "required": ["action", "connection", "path"]
+    },
     "days": {"type":"integer","minimum":1,"maximum":100000000000},
     "retention": {
       "type":"object","additionalProperties":false,

@@ -139,6 +139,14 @@ func (s *Store) reserve(ctx context.Context, p catalog.Principal, f catalog.File
 		return failure("storage unavailable")
 	}
 	defer func() { _ = tx.Rollback() }()
+	result := s.reserveTx(ctx, tx, p, f, a)
+	if !result.IsError && tx.Commit() != nil {
+		return failure("storage unavailable")
+	}
+	return result
+}
+
+func (s *Store) reserveTx(ctx context.Context, tx *sql.Tx, p catalog.Principal, f catalog.FileSettings, a uploadArgs) *mcp.CallToolResult {
 	now := time.Now().Unix()
 	token := newToken("aku_")
 	id := uuid.NewString()
@@ -146,7 +154,7 @@ func (s *Store) reserve(ctx context.Context, p catalog.Principal, f catalog.File
 	var prior uploadArgs
 	var sha string
 	var attached bool
-	err = tx.QueryRowContext(ctx, `SELECT id,filename,mime,size,request_id,sha,action_id IS NOT NULL,expires FROM uploads WHERE issuer=? AND subject=? AND request_id=?`, p.Issuer, p.Subject, a.Request).Scan(&id, &prior.Filename, &prior.MIME, &prior.Size, &prior.Request, &sha, &attached, &expires)
+	err := tx.QueryRowContext(ctx, `SELECT id,filename,mime,size,request_id,sha,action_id IS NOT NULL,expires FROM uploads WHERE issuer=? AND subject=? AND request_id=?`, p.Issuer, p.Subject, a.Request).Scan(&id, &prior.Filename, &prior.MIME, &prior.Size, &prior.Request, &sha, &attached, &expires)
 	switch err {
 	case nil:
 		if prior != a {
@@ -179,7 +187,7 @@ func (s *Store) reserve(ctx context.Context, p catalog.Principal, f catalog.File
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO uploads(id,issuer,subject,filename,mime,size,request_id,token_hash,expires) VALUES(?,?,?,?,?,?,nullif(?,''),?,?)`, id, p.Issuer, p.Subject, a.Filename, a.MIME, a.Size, a.Request, digest([]byte(token)), expires)
 	}
-	if err != nil || tx.Commit() != nil {
+	if err != nil {
 		return failure("storage unavailable")
 	}
 	return success(map[string]any{"file_id": id, "status": "pending_upload", "upload": map[string]any{"method": "PUT", "url": f.PublicBaseURL + "/v1/uploads/" + id + "/content", "token": token, "expires_at": expires}})
