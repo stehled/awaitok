@@ -22,7 +22,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: awaitok
-          image: ghcr.io/stehled/awaitok:0.1.0
+          image: ghcr.io/stehled/awaitok@sha256:74cec2aaffa3ed40ce2e888327efa4b13903802a011ff078a51967103b381197
           args: [serve, /install/config/deployment.json]
           env:
             - {name: AWAITOK_DATA_DIR, value: /data}

@@ -2,11 +2,12 @@
 
 ![Proposal, review and delivery](assets/flow.svg)
 
-Use the first step of [quick setup](../QUICKSTART.md) or the
-[Compose file](docker.md#install-from-ghcr) with the published image. Start
-**only** the demo service.
+In an empty directory, download the Compose file and start only the demo.
+If you already have a checkout or [downloaded bundle](../QUICKSTART.md),
+skip the download and run the second command there.
 
 ```sh
+curl -fsSLO https://raw.githubusercontent.com/stehled/awaitok/main/compose.yaml
 docker compose --profile demo up demo
 ```
 

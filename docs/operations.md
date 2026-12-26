@@ -11,8 +11,12 @@ follow the [JWT gateway guide](gateway.md) instead of the Cloudflare steps.
 
 ## Upgrade the review database
 
-Before starting the first build with SQLite schema version 9, take a
-[verified backup](backup.md). Schema 9 preserves existing deletion jobs and adds
+Take a [verified backup](backup.md) before upgrading. Startup migrates the
+database to schema 10, including on deployments with [workflows](workflows.md)
+disabled. The migration adds workflow plans, checkpoint decisions, execution
+outputs and references to generated files.
+
+Schema 9 preserves existing deletion jobs and adds
 retry counts and deadlines. See [storage checks](attachments.md#check-file-storage)
 for the read-only CLI and monitoring.
 
@@ -32,13 +36,17 @@ and delivery state, builds list indexes and installs transactional triggers
 for the inbox change counter and delivery state. Allow time and free disk
 space for a write transaction over the existing data.
 
-An older binary rejects version 9. For a rollback, stop writes and restore
+Binaries supporting only schema 9 or earlier cannot open schema 10.
+For a rollback, stop writes and restore
 the pre-upgrade backup into a separate directory. Reconcile any decisions
 or deliveries made after that snapshot with executors before resuming.
 
-Inbox and History return 25 entries per page. Counts and entries
-use the same read transaction. The inbox HEAD check reads the generation
-and next deadline for each authorized action type and Connection pair.
+Inbox paginates standalone actions separately from workflows and checkpoints,
+with up to 25 entries per list. History groups a workflow into one entry when
+the reviewer has history access to every step. Counts and entries use the
+same read transaction. The Inbox HEAD check includes the visible workflow
+page and the generation and next deadline for each authorized action type
+and Connection pair.
 Expiry can invalidate the view before the retention sweep runs.
 
 ## Establish the trust boundaries
