@@ -49,6 +49,9 @@
         ],
         "retry": [
           "operator"
+        ],
+        "read_files": [
+          "operator"
         ]
       },
       "result_url": "https://results.example.org/v1/results/billing",
@@ -61,6 +64,12 @@
         "max_in_flight": 2,
         "failure_threshold": 5,
         "cooldown_seconds": 30
+      },
+      "files": {
+        "enabled": true,
+        "max_files": 3,
+        "max_total_bytes": 3145728,
+        "download_token_ttl_seconds": 900
       }
     },
     "office": {
@@ -143,7 +152,7 @@
     {
       "type": "invoice.create",
       "contract": "invoice.create.json",
-      "sha256": "8445a479c200e406edf8bd7ab8d4c8a6d2e72323393236144c0c56b00f194e5d",
+      "sha256": "29a36671b6a1968d51cf58b70346f8f66c6bf36b52cd896eb9eaf61b00712a8a",
       "connections": [
         "billing"
       ],
@@ -160,6 +169,9 @@
           "reviewer"
         ],
         "retry": [
+          "operator"
+        ],
+        "read_files": [
           "operator"
         ]
       },

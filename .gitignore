@@ -69,3 +69,7 @@ Thumbs.db
 /scripts/browser/node_modules/
 /scripts/tooling/node_modules/
 __pycache__/
+
+/pkg/typescript/node_modules/
+/pkg/typescript/awaitok.js
+/.venv/

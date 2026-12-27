@@ -1,4 +1,4 @@
-const { verify, bearerResult } = require("../../dist/toolkit/awaitok.js");
+const { verify, bearerResult } = require("../../pkg/typescript");
 const assert = require("node:assert/strict");
 const [args, body, expected] = JSON.parse(require("node:fs").readFileSync(0));
 const sample = { envelope: { connection_id: "local" }, result_token: "fixture",
@@ -12,7 +12,7 @@ Promise.all([bearerResult(sample, url, "succeeded").json(),
 }).catch(error => { console.error(error.message); process.exitCode = 1; });
 assert.throws(() => bearerResult(sample, url + "/other", "succeeded"));
 assert.throws(() => bearerResult(sample, url.replace("https:", "http:"), "succeeded"));
-const checked = verify(...args, Buffer.from(body, "base64"), "dist/toolkit/awaitok");
+const checked = verify(...args, Buffer.from(body, "base64"));
 checked.then(result => assert.deepEqual(result, expected),
   () => assert.equal(expected, null)).catch(error => {
     console.error(error.message);

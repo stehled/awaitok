@@ -129,7 +129,7 @@ func (s *Store) Retain(ctx context.Context) error {
 // End retries only when the approved revision requires the deleted files.
 // An edited revision can have no files while the original still owns uploads.
 func (s *Store) expireUnresolvedFiles(ctx context.Context, tx *sql.Tx, now int64) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT u.action_id FROM uploads u
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT u.action_id FROM action_files u
  JOIN actions a ON a.id=u.action_id
  LEFT JOIN outbox o ON o.action_id=a.id AND o.revision=a.current_revision
  WHERE a.completed_at IS NULL AND a.unresolved_at<=? AND coalesce(o.lease_until,0)=0
@@ -160,7 +160,7 @@ func (s *Store) expireUnresolvedFiles(ctx context.Context, tx *sql.Tx, now int64
 		if _, err := tx.ExecContext(ctx, "DELETE FROM file_grants WHERE action_id=?", id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM uploads WHERE action_id=?", id); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM action_files WHERE action_id=?", id); err != nil {
 			return err
 		}
 	}
@@ -208,7 +208,7 @@ func (s *Store) expireMetadata(ctx context.Context) error {
 		`DELETE FROM download_nonces WHERE expires<=?/1000`,
 		`DELETE FROM file_grants WHERE expires<=?/1000`,
 		`DELETE FROM result_grants WHERE expires<=?/1000`,
-		`DELETE FROM uploads WHERE id IN (SELECT id FROM uploads WHERE action_id IS NULL AND expires<=?/1000 LIMIT 16)`,
+		`DELETE FROM uploads WHERE id IN (SELECT id FROM uploads WHERE action_id IS NULL AND expires<=?/1000 AND NOT EXISTS(SELECT 1 FROM generated_files WHERE file_id=uploads.id) LIMIT 16)`,
 		`UPDATE actions SET status='expired' WHERE id IN (SELECT id FROM actions WHERE status IN ('pending','blocked') AND expires_at<=? LIMIT 64)`,
 		`DELETE FROM audit WHERE id IN (SELECT e.id FROM audit e JOIN actions a ON a.id=e.action_id JOIN retention USING(type) WHERE at<=?-audit_ms LIMIT 64)`,
 		`DELETE FROM delivery_attempts WHERE id IN (SELECT e.id FROM delivery_attempts e JOIN actions a ON a.id=e.action_id JOIN retention USING(type) WHERE started<=?-audit_ms AND (code IS NOT NULL OR NOT EXISTS(SELECT 1 FROM outbox o WHERE o.action_id=a.id AND o.lease_until<>0)) LIMIT 64)`,
@@ -219,19 +219,24 @@ func (s *Store) expireMetadata(ctx context.Context) error {
 		}
 	}
 	// Include terminal actions retained by previous versions.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM uploads WHERE action_id IN (
- SELECT DISTINCT u.action_id FROM uploads u JOIN actions a ON a.id=u.action_id
+	if _, err := tx.ExecContext(ctx, `DELETE FROM action_files WHERE action_id IN (
+ SELECT DISTINCT u.action_id FROM action_files u JOIN actions a ON a.id=u.action_id
  WHERE a.status IN ('expired','rejected') LIMIT 64)`); err != nil {
 		return err
 	}
 	if err := s.expireUnresolvedFiles(ctx, tx, now); err != nil {
 		return err
 	}
-	// Delete all revisions' bytes together. Keep the signed manifest until
-	// payload expiry, and allow an asynchronous receiver to use live grants.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM uploads WHERE action_id IN (
- SELECT DISTINCT u.action_id FROM uploads u JOIN actions a ON a.id=u.action_id
- WHERE u.action_id IS NOT NULL AND a.delivery_state='delivered' AND a.completed_at<=?
+	// Generated outputs start their own window when the result is accepted.
+	// Input grants only protect input files. Payload purge still caps both.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM generated_files WHERE output=1 AND action_id IN (
+ SELECT DISTINCT g.action_id FROM generated_files g JOIN output_manifests m USING(file_id)
+ WHERE g.output=1 AND m.sealed_at<=? LIMIT 16)`, now-s.deliveredFileMillis); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM action_files WHERE output=0 AND action_id IN (
+ SELECT DISTINCT u.action_id FROM action_files u JOIN actions a ON a.id=u.action_id
+ WHERE u.output=0 AND a.delivery_state='delivered' AND a.completed_at<=?
  AND NOT EXISTS (SELECT 1 FROM file_grants g WHERE g.action_id=u.action_id)
  LIMIT 16)`, now-s.deliveredFileMillis); err != nil {
 		return err
@@ -266,7 +271,7 @@ func (s *Store) expireMetadata(ctx context.Context) error {
 		return err
 	}
 	for id, window := range ids {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM uploads WHERE action_id=?", id); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM action_files WHERE action_id=?", id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM file_grants WHERE action_id=?", id); err != nil {

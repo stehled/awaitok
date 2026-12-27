@@ -29,6 +29,7 @@
       <span class="state" data-state="{{.State}}">{{.State}}</span>
     </div>
     <p class="meta">{{if .Depends}}After successful execution of <strong>{{join .Depends ", "}}</strong>{{else if not .Checkpoint}}Starts on approval{{end}}{{if .Checkpoint}}{{if .Depends}} · {{end}}Checkpoint before delivery{{end}}</p>
+    {{if .RequestedOutputs}}<p class="meta">Requested outputs · <code>{{join .RequestedOutputs ", "}}</code></p>{{end}}
     {{if .Problem}}<p class="warning">{{.Problem}}. This step was not sent.</p>{{end}}
     <div class="review">
       <section class="panel payload">

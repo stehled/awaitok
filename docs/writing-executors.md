@@ -15,6 +15,41 @@ on success, including for standalone Actions. Reserve generated files for
 that execution before reporting their IDs. AwaitOK resolves references and
 collects any further approvals. The executor needs no workflow credentials.
 
+For [outputs on demand](workflows.md#outputs-on-demand), read the verified
+envelope before generating an optional file. For example, the invoice executor
+can upload the PDF and report its ID with the Go client.
+
+```go
+client := webhook.ExecutorClient{
+    ResultURL: "https://results.example.org/v1/results/personal",
+    FilesOrigin: "https://files.example.org",
+}
+output := map[string]string{"number": invoice.Number}
+if envelope.OutputRequested("/pdf") {
+    pdf, err := renderPDF(invoice)
+    if err != nil {
+        return err
+    }
+    id, err := client.UploadOutput(ctx, envelope, webhook.OutputUpload{
+        Path: "/pdf", Filename: "invoice.pdf", ContentType: "application/pdf",
+        Size: int64(len(pdf)),
+    }, bytes.NewReader(pdf))
+    if err != nil {
+        return err
+    }
+    output["pdf"] = id
+}
+return client.ReportOutput(ctx, envelope, output)
+```
+
+For a signed callback, set `Signer` to a locally configured `*webhook.Signer`.
+For a simple outcome, use `client.Report(ctx, envelope, "hard_fail", "Card declined")`.
+For an input file, use `client.Download(ctx, envelope, id, stagingFile)` and
+discard the staged bytes on any error. See [SDK examples and retries](executor-sdks.md#report-results-and-transfer-files).
+
+If upload fails after the invoice was issued, resume from the stored receipt.
+Never issue the invoice again to recover a missing PDF.
+
 Treat every input as untrusted even after approval. Use parameterized queries
 and pass arguments separately to a fixed executable. Avoid interpolating
 payload fields into shell commands or evaluating them as templates.

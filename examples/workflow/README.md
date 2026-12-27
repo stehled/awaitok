@@ -15,8 +15,9 @@ The [test](../../internal/proposal/output_files_test.go) replaces the example
 destinations with a loopback server and generates temporary signing keys.
 It checks three contracts.
 
-1. [Invoice](invoice.create.json) returns a number and a generated PDF. A second
-   Workflow tries to claim that file and is denied.
+1. [Invoice](invoice.create.json) always returns a number. The email binding
+   requests `/pdf`, so the executor also uploads a PDF. A second Workflow
+   tries to claim that file and is denied.
 2. AwaitOK holds [Email](email.send.json) for a checkpoint. The reviewer
    sees the final subject and a PDF preview link. After approval, Email receives the edited subject `Receipt FV-42 ready` and a signed
    manifest. The test fetches the exact PDF using the email delivery's grant.
@@ -24,7 +25,10 @@ It checks three contracts.
    confirms the email and resumes the Workflow before accepting the message.
 
 Expect `succeeded` and three `executed` Steps. The Proposer sees the invoice
-number. The PDF stays inside the permitted transfer.
+number. Only authorized reviewers can preview the PDF in History. The test
+also shares a single PDF between parallel recipients and expires their
+references independently. Run `TestOptionalFileNotRequested` to check that
+the same contract works without an upload.
 
 [Deployment](deployment.json) contains example hosts, identity settings,
 permissions and pinned contract hashes. Supply your own accounts, keys and

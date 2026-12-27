@@ -9,6 +9,13 @@
   {{if .Stale}}<p class="warning">The configuration changed after this proposal, so it can no longer be decided. Submit a new proposal.</p>
   {{else if eq .Status "blocked"}}<p class="warning">A prohibition cannot be evaluated. An approver can correct or reject this action in the Inbox.</p>{{end}}
   {{if .Execution}}{{template "component.execution" .}}{{end}}
+  {{if or .Output .OutputFiles.Files}}
+  <section class="panel payload">
+    <h2>Output</h2>
+    {{if .Output}}{{template "component.fields" .Output}}{{end}}
+    {{template "component.attachments" .OutputFiles}}
+  </section>
+  {{end}}
   <h2>Activity timeline</h2>
   <div class="timeline">
   {{range .Timeline}}

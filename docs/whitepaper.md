@@ -175,7 +175,19 @@ AwaitOK waits for authenticated success from every direct dependency. It checks 
 
 AwaitOK validates the resolved payload against the receiving contract and checks prohibitions again. An invalid input pauses the workflow. With a [checkpoint](workflows.md#checkpoints), AwaitOK stores the resolved revision and waits for approval before queuing delivery. The decision binds the reviewer to that step, revision, digest and deadline. Independent branches can proceed. Rejecting a checkpoint or letting it expire stops remaining work. An invoice already created still exists.
 
-The executor receives the same signed action as it would outside a workflow. It reports its own outcome and declared outputs. AwaitOK controls scheduling, retries and release of dependent steps even if the agent disconnects. An external runner listening for notifications is optional.
+AwaitOK derives [optional outputs](workflows.md#outputs-on-demand) from the approved references. For example, a billing executor always returns the invoice number and renders a PDF only when the signed request includes `/pdf` in `requested_outputs`. Two recipients can share one immutable PDF. Each action has a separate authorization and retention boundary. Expiring one reference revokes that path to the file while other live references remain usable.
+
+The producer's file retention window begins when AwaitOK accepts the successful result. A slow billing service therefore has time to finish rendering the PDF. The payload retention deadline still caps access. Once a file reference expires, authorized history readers can inspect its name, size and SHA-256 until payload purge. A step waiting for another dependency must acquire its reference before the producer's reference expires.
+
+The producer's History page shows scalar outputs only when the operator lists the field in `published_outputs` for that action and Connection. This setting also publishes the field to the authorized original proposer. A transfer can place an unpublished value in another action's payload, where the destination's access rules apply. File access requires separate `read_files` grants.
+
+The executor receives the same signed action format as it would outside a workflow. It reports its own outcome and declared outputs. AwaitOK controls scheduling, retries and release of dependent steps even if the agent disconnects. An external runner listening for notifications is optional.
+
+### Executor integration
+
+The [Go client](writing-executors.md) and [native Python and TypeScript SDKs](executor-sdks.md) verify the original delivery against locally pinned keys, destination, account and contract. Python uses `cryptography` and TypeScript uses Node crypto. Each runs in the executor process. Interoperability tests exercise signatures in both directions against the Go implementation.
+
+The executor persists a receipt before acknowledging delivery. It checks which optional fields were requested, reserves each generated file for that execution and output path, and uploads bytes to the configured Files origin. AwaitOK verifies the file against the contract and seals its digest when accepting the result. A repeated reservation can return the existing file ID. If the callback response is lost, the executor resends the stored result for the same execution. The executor remains responsible for deduplicating the external effect.
 
 ## 4. Authentication and authorization
 

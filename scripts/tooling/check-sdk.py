@@ -24,7 +24,7 @@ class Receiver(BaseHTTPRequestHandler):
         args = [self.server.trust, self.command, "http://" + self.headers["Host"] + self.path,
                 list(self.headers.raw_items())]
         try:
-            result = awaitok.verify(*args, body, binary=cli)
+            result = awaitok.verify(*args, body)
         except ValueError:
             result = None
         check = subprocess.run(["node", "scripts/tooling/check-sdk.cjs"], input=json.dumps(

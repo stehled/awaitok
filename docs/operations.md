@@ -12,9 +12,16 @@ follow the [JWT gateway guide](gateway.md) instead of the Cloudflare steps.
 ## Upgrade the review database
 
 Take a [verified backup](backup.md) before upgrading. Startup migrates the
-database to schema 10, including on deployments with [workflows](workflows.md)
-disabled. The migration adds workflow plans, checkpoint decisions, execution
-outputs and references to generated files.
+database to schema 11, including on deployments with [workflows](workflows.md)
+disabled. Schema 11 gives each Action its own reference to a shared generated
+file. Existing transfers keep their original recipient. Unexpired, sealed
+outputs awaiting transfer become references on their producing Action.
+The producer retains manifest metadata until payload purge. The file window
+starts at accepted success. Migrated references use the recorded success time
+when available and the migration time otherwise.
+The migration leaves stored file bytes in place.
+
+Schema 10 added workflow plans, checkpoint decisions and execution outputs.
 
 Schema 9 preserves existing deletion jobs and adds
 retry counts and deadlines. See [storage checks](attachments.md#check-file-storage)
@@ -36,7 +43,7 @@ and delivery state, builds list indexes and installs transactional triggers
 for the inbox change counter and delivery state. Allow time and free disk
 space for a write transaction over the existing data.
 
-Binaries supporting only schema 9 or earlier cannot open schema 10.
+Binaries supporting only schema 10 or earlier cannot open schema 11.
 For a rollback, stop writes and restore
 the pre-upgrade backup into a separate directory. Reconcile any decisions
 or deliveries made after that snapshot with executors before resuming.

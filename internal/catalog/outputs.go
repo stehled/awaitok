@@ -44,7 +44,7 @@ func (a *Action) loadOutputs(d *Deployment) error {
 		return err
 	}
 	a.Outputs = fields.Properties
-	// Files must be direct, required properties. Do not let a nested file ID
+	// Files must be direct properties. Do not let a nested file ID
 	// masquerade as an ordinary scalar in a published result.
 	var schema fileNode
 	if err = json.Unmarshal(a.Definition.OutputSchema, &schema); err != nil {
@@ -78,12 +78,17 @@ func (a *Action) loadOutputs(d *Deployment) error {
 			continue
 		}
 
-		if !d.Files.Enabled || !slices.Contains(a.OutputValidator.Required, name) || strings.ContainsAny(name, "/~") || !slices.ContainsFunc(f.File.ContentTypes, func(t string) bool { return slices.Contains(d.Files.Types, t) }) {
+		if !d.Files.Enabled || name == "" || strings.ContainsAny(name, "/~") || !slices.ContainsFunc(f.File.ContentTypes, func(t string) bool { return slices.Contains(d.Files.Types, t) }) {
 			return fmt.Errorf("invalid output file field %q", name)
 		}
 	}
 
 	return nil
+}
+
+// OutputRequired applies to top-level output paths in a validated contract.
+func (a Action) OutputRequired(path string) bool {
+	return a.OutputValidator != nil && slices.Contains(a.OutputValidator.Required, strings.TrimPrefix(path, "/"))
 }
 
 func (f FieldSpec) Scalar() bool {
@@ -99,10 +104,10 @@ func (d *Deployment) validateTransfers() error {
 		a := actions[e.Action]
 		key := strings.TrimPrefix(e.Path, "/")
 		f := a.Outputs[key]
-		return f, a.OutputValidator != nil && slices.Contains(a.OutputValidator.Required, key) && slices.Contains(a.Connections, e.Connection) && d.Connections[e.Connection].ResultURL != "" && (f.Scalar() || f.File != nil)
+		return f, a.OutputValidator != nil && key != "" && e.Path == "/"+key && !strings.ContainsAny(key, "/~") && slices.Contains(a.Connections, e.Connection) && d.Connections[e.Connection].ResultURL != "" && (f.Scalar() || f.File != nil)
 	}
 	for _, e := range d.PublishedOutputs {
-		if f, ok := source(e); !ok || !f.Scalar() {
+		if f, ok := source(e); !ok || !f.Scalar() || !actions[e.Action].OutputRequired(e.Path) {
 			return fmt.Errorf("invalid published output %v", e)
 		}
 	}

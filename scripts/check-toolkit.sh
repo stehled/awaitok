@@ -14,7 +14,7 @@ done
 "$cli" evaluate --config examples/config/accounts.json --type note.create --role operator --payload examples/local/note.json
 cmp internal/catalog/example/note.create.json examples/config/note.create.json
 cmp examples/config/note.create.json examples/publisher/.well-known/awaitok/v1/note.create.json
-scripts/tooling/node_modules/.bin/tsc --target es2022 --module commonjs --strict \
-  --typeRoots scripts/tooling/node_modules/@types --types node --outDir dist/toolkit pkg/typescript/awaitok.ts
+npm run build --prefix pkg/typescript
 python3 scripts/tooling/check-sdk.py
+AWAITOK_NATIVE_SDK=1 go test -count=1 -run "^TestExecutorClient$" ./pkg/webhook
 node scripts/tooling/site.mjs

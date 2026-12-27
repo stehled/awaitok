@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +35,12 @@ type Verifier struct {
 	Now         func() time.Time
 }
 
+// OutputRequested reports whether AwaitOK requested an optional output path.
+// Required outputs are always due on success.
+func (e Envelope) OutputRequested(path string) bool { return slices.Contains(e.RequestedOutputs, path) }
+
 type Envelope struct {
+	RequestedOutputs  []string        `json:"requested_outputs,omitempty"`
 	ResultAccess      ResultAccess    `json:"-"`
 	ExecutionID       string          `json:"-"`
 	Files             []File          `json:"files,omitempty"`

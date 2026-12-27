@@ -39,8 +39,7 @@
       }
     },
     "required": [
-      "number",
-      "pdf"
+      "number"
     ],
     "additionalProperties": false
   }
