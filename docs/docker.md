@@ -47,6 +47,20 @@ digest, run `docker buildx imagetools inspect ghcr.io/stehled/awaitok:dev`
 and append the full top-level `Digest` value (including `sha256:`) to
 `ghcr.io/stehled/awaitok@`.
 
+### Image retention
+
+The [cleanup workflow](../.github/workflows/cleanup.yml) runs every Monday. It
+removes `build-*` helper tags older than 7 days and commit images older than 90
+days, including their platform images and signatures. It keeps `dev`, `latest`,
+versioned images and the digest pinned in the Kubernetes example. Pin production
+to a versioned image or mirror the commit image to your own registry, because a
+pinned commit tag or digest stops being pullable once its image is removed.
+
+Scheduled runs only list what they would delete. Review a run's summary, then
+set the repository variable `AWAITOK_GHCR_CLEANUP=true` to start deleting. The
+package must grant this repository the Admin role under **Manage Actions
+access**.
+
 ## Build from a checkout
 
 ```sh

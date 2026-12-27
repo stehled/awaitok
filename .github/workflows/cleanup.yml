@@ -1,0 +1,53 @@
+name: Clean up images
+# Weekly removal of old build and commit images from GHCR.
+# Scheduled runs only list candidates until AWAITOK_GHCR_CLEANUP=true is set
+# as a repository variable. dev, latest, versions and the image pinned in
+# examples/ are always kept, with their platform images and signatures.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List candidates without deleting
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: ghcr-cleanup
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DRY_RUN: ${{ github.event_name == 'schedule' && vars.AWAITOK_GHCR_CLEANUP != 'true' || inputs.dry_run == true }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: keep
+        run: |
+          pins=$(grep -rhoE '@sha256:[0-9a-f]{64}' examples | tr -d @ | sort -u | paste -sd, -)
+          echo "tags=dev,latest${pins:+,$pins}" >> "$GITHUB_OUTPUT"
+      # Drops the extra tag from published images and deletes failed publishes.
+      - name: Build tags older than 7 days
+        uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          delete-tags: build-*
+          exclude-tags: ${{ steps.keep.outputs.tags }}
+          older-than: 7 days
+          dry-run: ${{ env.DRY_RUN }}
+      - name: Commit images older than 90 days
+        uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          delete-tags: sha-*,build-*
+          exclude-tags: ${{ steps.keep.outputs.tags }}
+          older-than: 90 days
+          dry-run: ${{ env.DRY_RUN }}
+          validate: true
