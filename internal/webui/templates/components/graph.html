@@ -16,9 +16,10 @@
       <div class="graph-layer">
         {{range .}}
         <a href="#step-{{.Name}}" data-step="{{.Name}}" data-parents="{{join .Depends " "}}">
+          {{if .Checkpoint}}<span class="gate">{{template "icon" "pause"}}Checkpoint</span>{{end}}
           <strong>{{.Name}}</strong>
           <span class="state" data-state="{{.State}}">{{.State}}</span>
-          <small>{{if .Depends}}After {{join .Depends ", "}}{{else if not .Checkpoint}}Starts on approval{{end}}{{if .Checkpoint}}{{if .Depends}} · {{end}}Review before sending{{end}}</small>
+          <small>{{if .Depends}}After {{join .Depends ", "}}{{else if .Checkpoint}}Starts after the checkpoint{{else}}Starts on approval{{end}}</small>
         </a>
         {{end}}
       </div>

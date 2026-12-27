@@ -85,6 +85,10 @@ CREATE TRIGGER IF NOT EXISTS purge_bindings AFTER UPDATE OF purged ON actions WH
 END;
 PRAGMA user_version=10;`
 
+// Keep the proposed mode so that removing a reviewer's checkpoint restores it.
+const reviewerCheckpointSQL = `CREATE TABLE IF NOT EXISTS reviewer_checkpoints(
+ action_id TEXT PRIMARY KEY REFERENCES actions(id), proposed TEXT NOT NULL);`
+
 type workflow struct {
 	ID, Title, Status string
 	Revision, Expires int64
@@ -93,6 +97,7 @@ type workflow struct {
 }
 type workflowStep struct {
 	Checkpoint, CheckpointDigest string
+	ProposedCheckpoint           string // Set only when a reviewer added the checkpoint.
 	Due                          int64
 	Bindings                     map[string]any
 	TemplateHash, Problem        string
@@ -126,7 +131,7 @@ func loadWorkflow(ctx context.Context, tx *sql.Tx, id string) (workflow, error) 
 	if f.Status == "pending" && f.Expires <= reviewNow().UnixMilli() {
 		f.Status = "expired"
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT coalesce(c.mode,'none'),coalesce(c.due,0),coalesce(c.digest,''),s.name,s.parents,a.id,b.expression,coalesce(b.template_hash,''),coalesce(b.error,''),`+executionState+` FROM workflow_steps s JOIN actions a ON a.id=s.action_id LEFT JOIN workflow_checkpoints c ON c.action_id=a.id LEFT JOIN workflow_bindings b ON b.action_id=a.id WHERE s.workflow_id=? ORDER BY s.rowid`, id)
+	rows, err := tx.QueryContext(ctx, `SELECT coalesce(c.mode,'none'),coalesce(rc.proposed,''),coalesce(c.due,0),coalesce(c.digest,''),s.name,s.parents,a.id,b.expression,coalesce(b.template_hash,''),coalesce(b.error,''),`+executionState+` FROM workflow_steps s JOIN actions a ON a.id=s.action_id LEFT JOIN workflow_checkpoints c ON c.action_id=a.id LEFT JOIN reviewer_checkpoints rc ON rc.action_id=a.id LEFT JOIN workflow_bindings b ON b.action_id=a.id WHERE s.workflow_id=? ORDER BY s.rowid`, id)
 	if err != nil {
 		return f, err
 	}
@@ -135,7 +140,7 @@ func loadWorkflow(ctx context.Context, tx *sql.Tx, id string) (workflow, error) 
 		var st workflowStep
 		var raw string
 		var expr []byte
-		if err := rows.Scan(&st.Checkpoint, &st.Due, &st.CheckpointDigest, &st.Name, &raw, &st.View.ID, &expr, &st.TemplateHash, &st.Problem, &st.State); err != nil {
+		if err := rows.Scan(&st.Checkpoint, &st.ProposedCheckpoint, &st.Due, &st.CheckpointDigest, &st.Name, &raw, &st.View.ID, &expr, &st.TemplateHash, &st.Problem, &st.State); err != nil {
 			return f, err
 		}
 		if len(expr) > 0 {
@@ -200,6 +205,19 @@ func (f workflow) hash() string {
 func (f workflow) record(tx *sql.Tx, p catalog.Principal, event string) error {
 	_, err := tx.Exec("INSERT INTO workflow_events VALUES(?,?,?,?,?,?,?)", f.ID, f.Revision, event, reviewNow().UnixMilli(), p.Issuer, p.Subject, f.hash())
 	return err
+}
+
+// revise starts a new pending revision, invalidating forms for the previous one.
+func (f *workflow) revise(ctx context.Context, tx *sql.Tx, p catalog.Principal, event string) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE workflows SET revision=revision+1 WHERE id=?", f.ID); err != nil {
+		return err
+	}
+	next, err := loadWorkflow(ctx, tx, f.ID)
+	if err != nil {
+		return err
+	}
+	*f = next
+	return f.record(tx, p, event)
 }
 
 func createWorkflow(ctx context.Context, tx *sql.Tx, d *catalog.Deployment, p catalog.Principal, plan catalog.Plan, fingerprint string) (string, error) {

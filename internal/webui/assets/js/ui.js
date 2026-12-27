@@ -50,6 +50,17 @@ if (times.length) {
   setInterval(updateTimes, 10000);
 }
 
+for (const menu of document.querySelectorAll("details.menu")) {
+  document.addEventListener("click", event => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+  menu.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !menu.open) return;
+    menu.open = false;
+    menu.querySelector("summary").focus();
+  });
+}
+
 // Deliberately omit decision shortcuts. Alt+Shift+1/2 only navigate.
 document.addEventListener("keydown", event => {
   if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey ||

@@ -8,7 +8,7 @@ An invoice number may be unknown at review time, so a Workflow approval binds th
 
 ## Checkpoints
 
-The reviewed plan includes the stricter of the requested and configured Checkpoint modes. AwaitOK resolves the inputs once and stores the concrete Revision before requesting a decision. A Checkpoint gates delivery of that Revision. Other eligible Steps can proceed. Rejection or expiry stops remaining work because the graph has no semantics for skipping a required dependency. Executors use the same output contract inside and outside Workflows.
+The reviewed plan includes the stricter of the requested and configured Checkpoint modes. An Approver can add a Checkpoint to a pending plan and remove one added this way. Each change creates a new Workflow revision. Checkpoints requested by the Proposer or configured by the deployment cannot be removed. An `after_resolution` Checkpoint applies only while the Step has bound inputs, so an edit that replaces them all with literals ends it. `always` survives edits. AwaitOK resolves the inputs once and stores the concrete Revision before requesting a decision. A Checkpoint gates delivery of that Revision. Other eligible Steps can proceed. Rejection or expiry stops remaining work because the graph has no semantics for skipping a required dependency. Executors use the same output contract inside and outside Workflows.
 
 ## Output requests and shared attachments
 

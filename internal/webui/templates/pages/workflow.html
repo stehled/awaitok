@@ -24,11 +24,33 @@
     <div class="workflow-steps">
   {{range .Steps}}
   <section class="workflow-step" aria-labelledby="step-{{.Name}}">
+    {{$editable := not (or $.Editing $.Confirmation)}}
+    {{if or .Checkpoint (and .CanAddCheckpoint $editable)}}
+    <div class="checkpoint" id="checkpoint-{{.Name}}">
+      {{if .Checkpoint}}
+      <span>{{template "icon" "pause"}} Checkpoint before <strong>{{.Name}}</strong>{{if and (eq $.Status "pending") (not .CanRemoveCheckpoint)}} · required{{end}}</span>
+      {{if and .CanRemoveCheckpoint $editable}}
+      <details class="menu">
+        <summary aria-label="Options for the checkpoint before {{.Name}}">{{template "icon" "more"}}</summary>
+        <form method="post" action="/workflows/{{$.ID}}#checkpoint-{{.Name}}">
+          {{template "component.version" $}}
+          <button class="reject" name="decision" value="remove_checkpoint:{{.Name}}">Remove checkpoint</button>
+        </form>
+      </details>
+      {{end}}
+      {{else}}
+      <form method="post" action="/workflows/{{$.ID}}#checkpoint-{{.Name}}">
+        {{template "component.version" $}}
+        <button name="decision" value="add_checkpoint:{{.Name}}" aria-label="Add checkpoint before {{.Name}}">{{template "icon" "plus"}}Add checkpoint</button>
+      </form>
+      {{end}}
+    </div>
+    {{end}}
     <div class="row">
       <h2 id="step-{{.Name}}" tabindex="-1">{{.Name}} · <code>{{.Action.Type}}</code></h2>
       <span class="state" data-state="{{.State}}">{{.State}}</span>
     </div>
-    <p class="meta">{{if .Depends}}After successful execution of <strong>{{join .Depends ", "}}</strong>{{else if not .Checkpoint}}Starts on approval{{end}}{{if .Checkpoint}}{{if .Depends}} · {{end}}Checkpoint before delivery{{end}}</p>
+    <p class="meta">{{if .Depends}}After successful execution of <strong>{{join .Depends ", "}}</strong>{{else if .Checkpoint}}Starts after the checkpoint{{else}}Starts on approval{{end}}</p>
     {{if .RequestedOutputs}}<p class="meta">Requested outputs · <code>{{join .RequestedOutputs ", "}}</code></p>{{end}}
     {{if .Problem}}<p class="warning">{{.Problem}}. This step was not sent.</p>{{end}}
     <div class="review">

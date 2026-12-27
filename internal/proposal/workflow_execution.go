@@ -42,6 +42,38 @@ func (s workflowStep) needsCheckpoint() bool {
 	return s.Checkpoint == "always" || s.Checkpoint == "after_resolution" && len(s.Bindings) > 0
 }
 
+func (f *workflow) addCheckpoint(ctx context.Context, tx *sql.Tx, p catalog.Principal, st workflowStep) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO reviewer_checkpoints(action_id,proposed) VALUES(?,?)", st.View.ID, st.Checkpoint); err != nil {
+		return err
+	}
+	if err := setCheckpoint(ctx, tx, st, "always"); err != nil {
+		return err
+	}
+	return f.revise(ctx, tx, p, "checkpoint_added · "+st.Name)
+}
+
+// removableCheckpoint reports whether a reviewer added the checkpoint and the
+// current policy does not require it anyway.
+func (s workflowStep) removableCheckpoint(a catalog.Action) bool {
+	return s.ProposedCheckpoint != "" && a.Checkpoint(s.ProposedCheckpoint) != s.Checkpoint
+}
+
+func (f *workflow) removeCheckpoint(ctx context.Context, tx *sql.Tx, p catalog.Principal, st workflowStep, a catalog.Action) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM reviewer_checkpoints WHERE action_id=?", st.View.ID); err != nil {
+		return err
+	}
+	if err := setCheckpoint(ctx, tx, st, a.Checkpoint(st.ProposedCheckpoint)); err != nil {
+		return err
+	}
+	return f.revise(ctx, tx, p, "checkpoint_removed · "+st.Name)
+}
+
+func setCheckpoint(ctx context.Context, tx *sql.Tx, st workflowStep, mode string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO workflow_checkpoints(action_id,mode) VALUES(?,?)
+ ON CONFLICT(action_id) DO UPDATE SET mode=excluded.mode`, st.View.ID, mode)
+	return err
+}
+
 func (f workflow) expiredCheckpoint() bool {
 	now := reviewNow().UnixMilli()
 	for _, s := range f.Steps {

@@ -178,6 +178,9 @@ func migrate(db *sql.DB, objects blob.Store) error {
 			return err
 		}
 	}
+	if _, err := tx.Exec(reviewerCheckpointSQL); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
