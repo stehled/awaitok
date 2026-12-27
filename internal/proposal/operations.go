@@ -126,7 +126,12 @@ func loadOperation(ctx context.Context, tx *sql.Tx, id string) (webui.Operation,
 }
 
 func loadHistory(v *webui.Operation, ctx context.Context, tx *sql.Tx, d *catalog.Deployment) error {
-	if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM uploads WHERE action_id=?)", v.ID).Scan(&v.FilesExpired); err != nil {
+	if v.Execution == "executed" && !v.Purged {
+		if err := loadHistoryOutputs(ctx, tx, v, d); err != nil {
+			return err
+		}
+	}
+	if err := filesExpired(ctx, tx, v.ID, false, &v.FilesExpired); err != nil {
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT a.event,a.at,a.issuer,a.subject,a.revision,r.hash,r.envelope,coalesce(n.message,'')

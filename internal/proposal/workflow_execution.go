@@ -168,12 +168,6 @@ func advanceResult(ctx context.Context, tx *sql.Tx, d *catalog.Deployment, actio
 	if err != nil {
 		return err
 	}
-	if f.Status == "stopped" {
-		// A late success has now sealed its files. No consumer will run.
-		_, err = tx.ExecContext(ctx, `DELETE FROM uploads WHERE action_id IS NULL AND id IN (
- SELECT f.file_id FROM output_files f JOIN execution_outputs x USING(execution_id) WHERE x.action_id=?)`, actionID)
-		return err
-	}
 	return f.advance(ctx, tx, d)
 }
 

@@ -60,7 +60,7 @@ The [workflow guide](workflows.md) covers the MCP tools and the
 | --- | --- | --- |
 | `workflow_actions` | Deployment | Enable eligible action types for workflow steps. An empty list disables workflow tools. |
 | `workflow_transfers` | Deployment | Allow a particular output field and account to supply a particular input field and account. |
-| `published_outputs` | Deployment | Expose selected scalar results to the authorized original proposer. |
+| `published_outputs` | Deployment | Show selected scalar fields in producer History and expose them to the authorized original proposer through MCP. Scope each field to its Action type and Connection. |
 | `workflow.checkpoint` | Action | Set the minimum review policy to `none`, `after_resolution` or `always`. |
 
 A step may request a stricter [checkpoint](workflows.md#checkpoints).

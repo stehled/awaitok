@@ -94,7 +94,7 @@ const groups = {
   "Integrations": {
     "docs/publishing-webhooks.md": "Set up a webhook",
     "docs/writing-executors.md": "Build an executor",
-    "docs/executor-sdks.md": "Python and TypeScript SDKs",
+    "docs/executor-sdks.md": "Executor SDKs",
     "docs/webhook.md": "Webhook protocol",
     "docs/notifications.md": "Notifications and Discord",
   },

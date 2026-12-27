@@ -151,6 +151,7 @@ func validatePlan(d *catalog.Deployment, p catalog.Principal, plan catalog.Plan)
 		return []fieldError{{path, reason}}
 	}
 	actions := actionsByType(d)
+	requests := outputRequests(plan, actions)
 	var fields []fieldError
 	for i, step := range plan.Steps {
 		path := fmt.Sprintf("/steps/%d", i)
@@ -171,7 +172,7 @@ func validatePlan(d *catalog.Deployment, p catalog.Principal, plan catalog.Plan)
 			fields = append(fields, fieldError{path + "/payload", "prohibited or indeterminate"})
 			continue
 		}
-		if _, err := stepDetail(d, p, a, step, 0); err != nil {
+		if _, err := stepDetail(d, p, a, step, requests[step.ID], 0); err != nil {
 			fields = append(fields, fieldError{path + "/payload", err.Error()})
 		}
 	}

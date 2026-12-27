@@ -97,7 +97,7 @@ func migrate(db *sql.DB, objects blob.Store) error {
 			return err
 		}
 	}
-	if version > 10 {
+	if version > 11 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if _, err := tx.Exec(schema); err != nil {
@@ -164,8 +164,19 @@ func migrate(db *sql.DB, objects blob.Store) error {
 			return err
 		}
 	}
-	if _, err := tx.Exec(workflowSchemaSQL); err != nil {
+	if version < 11 {
+		if _, err := tx.Exec(workflowSchemaSQL + sharedFilesSQL); err != nil {
+			return err
+		}
+	}
+	var manifests bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='output_manifests')").Scan(&manifests); err != nil {
 		return err
+	}
+	if !manifests || version < 11 {
+		if _, err := tx.Exec(outputManifestSQL); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

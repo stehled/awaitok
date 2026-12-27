@@ -63,6 +63,8 @@ type Editor struct {
 type Change struct{ Path, Before, After string }
 
 type Operation struct {
+	Output      []Field
+	OutputFiles Attachments
 	// Execution extends the delivery state once the executor reports a result.
 	Execution      string
 	ReportsResults bool
@@ -176,6 +178,7 @@ type VariableEditor struct {
 }
 
 type WorkflowStepPage struct {
+	RequestedOutputs              []string
 	Checkpoint, ConfirmCheckpoint bool
 	Proof, Confirmation, Digest   string
 	Deadline                      Item

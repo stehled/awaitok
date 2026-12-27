@@ -178,7 +178,7 @@ func (s *Store) reserveTx(ctx context.Context, tx *sql.Tx, p catalog.Principal, 
 		err = tx.QueryRowContext(ctx, `SELECT coalesce(sum(size),0),
  coalesce(sum(size) FILTER(WHERE issuer=?1 AND subject=?2),0),
  coalesce(sum(size) FILTER(WHERE sha=''),0),
- count(*) FILTER(WHERE issuer=?1 AND subject=?2 AND action_id IS NULL) FROM uploads`, p.Issuer, p.Subject).Scan(&total, &user, &pending, &count)
+ count(*) FILTER(WHERE issuer=?1 AND subject=?2 AND action_id IS NULL AND NOT EXISTS(SELECT 1 FROM generated_files WHERE file_id=uploads.id)) FROM uploads`, p.Issuer, p.Subject).Scan(&total, &user, &pending, &count)
 		if err != nil || total+a.Size > f.Storage || user+a.Size > f.Upload.User || count >= 100 {
 			return failure("file quota exceeded")
 		}

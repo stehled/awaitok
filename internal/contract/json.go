@@ -1,4 +1,4 @@
-package catalog
+package contract
 
 import (
 	"bytes"

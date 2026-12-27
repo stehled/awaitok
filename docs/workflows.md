@@ -8,7 +8,7 @@ Executor has reported authenticated success.
 ## Enable workflows
 
 [Back up the database](backup.md) before upgrading. Startup upgrades SQLite to
-version 10 even when workflows are disabled. Older binaries cannot open the
+version 11 even when workflows are disabled. Older binaries cannot open the
 upgraded database.
 
 Add a top-level allowlist to a deployment such as [results.json](../examples/config/results.json).
@@ -175,12 +175,14 @@ control where results go. Both default to an empty list.
 | Deployment setting | Grants |
 | --- | --- |
 | `workflow_transfers` | One source Action type, Connection and output path may supply one destination Action type, Connection and input path. |
-| `published_outputs` | The original Proposer may see a selected scalar field in `get_action.output` and `get_workflow.steps[].output` while authorized. |
+| `published_outputs` | History readers may see selected scalar fields for the producing Action and Connection. The original Proposer may also see them in `get_action.output` and `get_workflow.steps[].output` while authorized. |
 
 Both settings use exact top-level paths such as `/number`. Field names containing
 `/` or `~` cannot be bound. Use direct property definitions with explicit types.
-The source contract declares a closed object in `outputSchema` and marks the
-source property required. The receiving contract marks its input property
+The source contract declares a closed object in `outputSchema`. Required
+outputs must be returned on every success. A transfer can also request an
+[optional output](#outputs-on-demand). Only required scalar fields can appear
+in `published_outputs`. The receiving contract marks its input property
 `"x-awaitok-bindable": true`. Update contract hashes after editing them.
 
 For instance, allow this route in the deployment's `workflow_transfers` array.
@@ -217,8 +219,9 @@ A direct reference such as `{"step":"invoice","path":"/number"}` preserves
 the scalar type. Integer outputs can also fill numeric fields. A `concat`
 contains at most 64 string literals and string references with at least one
 reference. AwaitOK treats the resulting text as data. Each Step can bind
-up to 32 inputs. File inputs use an ordered array of references. Each generated
-file has a single consumer. A Workflow cannot include literal file IDs in
+up to 32 inputs. File inputs use an ordered array of references. Multiple Steps
+can use the same generated file. Each Step can reference it once and needs
+its own permitted transfer. A Workflow cannot include literal file IDs in
 attachment fields. Use an ordinary Action for existing uploads.
 
 The UI shows the field, producing Step, Connection and output path before
@@ -234,6 +237,22 @@ cannot depend on a dynamic input. Granting a transfer also makes the resolved
 value available under the destination's history and retention rules. Publishing
 a field can expose retained values from existing matching Actions. Review the
 scope before enabling either permission. File IDs cannot be published over MCP.
+
+### Outputs on demand
+
+The [invoice contract](../examples/workflow/invoice.create.json) requires
+`number` and declares `pdf` as optional. Creating an invoice alone or using
+only its number requires no PDF. When an email references the PDF, the signed
+invoice webhook contains `"requested_outputs": ["/pdf"]`. The producer sees
+the requested paths without any workflow or recipient identifiers.
+
+AwaitOK derives these paths from the reviewed references. Editing a reference
+can change the producer's revision before approval. The list is sorted,
+deduplicated and omitted when empty. Retries reuse it. Every requested output
+must be present on success. A missing value or an unsolicited optional file
+reservation returns HTTP 400. Required files remain mandatory for old contracts.
+To adopt this behavior, update the executor, remove the file from `required`
+and update the contract pin before submitting a new plan.
 
 ## Report outputs from an executor
 
@@ -252,21 +271,22 @@ delivery acknowledgment. The entire request must fit in 16 KiB.
 ```
 
 The example UUID must be replaced with a file reserved for this exact
-execution and output path. The Go helpers are `Envelope.NewBearerOutputRequest`
-and `Signer.NewOutputRequest`. The initial accepted report returns 201,
+execution and output path. The [executor SDKs](executor-sdks.md) send this with
+`ReportOutput`. The initial accepted report returns 201,
 an identical replay returns 200 and a different valid output returns 409.
 Correct invalid output and report the same execution again without repeating
 the external operation. Values are removed with the producing payload.
 
 ### Upload a generated file
 
-1. Enable the [Files API](attachments.md) and declare the output as a required
+The [executor SDKs](executor-sdks.md#report-results-and-transfer-files) handle callbacks, uploads and verified downloads.
+
+1. Enable the [Files API](attachments.md) and declare the output as a
    top-level UUID string with an `x-awaitok-file` policy. On the destination,
    mark an array bindable and put the file policy on its items. Configure the
    destination Connection's file limits.
 2. Use the same authenticated result endpoint and Execution ID to send this
-   reservation object before reporting success. Go provides
-   `Envelope.NewBearerUploadRequest` and `Signer.NewUploadRequest`.
+   reservation object before reporting success.
 
    ```json
    {"upload":{"path":"/pdf","filename":"invoice.pdf","content_type":"application/pdf","size":12345}}
@@ -283,8 +303,23 @@ the external operation. Values are removed with the producing payload.
    and seals the digest. When the receiving Step becomes eligible, AwaitOK
    checks both file policies and produces a signed attachment manifest.
    The receiving Executor uses its own [download grant](attachments.md).
-   Unattached files expire under the Files settings, even while a join
-   waits. Set that lifetime to cover expected delays.
+
+Before a successful report, the upload is subject to the unattached file
+lifetime. The producer's file retention starts when the success report is accepted.
+Payload expiry remains the upper bound. Each
+receiving Step acquires a reference when its inputs resolve. Allow enough
+delivered file retention for any other dependencies to finish before then.
+Once linked, each Action follows its own retention and download grants.
+AwaitOK stores the bytes once and removes them after the last reference expires.
+
+To preview the PDF on the producer's History page, enable Files on its
+Connection and grant `history` and `read_files` on both that Action type and
+Connection. After the file expires, authorized readers can still inspect the
+manifest and SHA-256 until payload purge. A recipient's grants do not authorize
+access through the producer. Only scalar fields listed in `published_outputs`
+for the producer appear in its History output section. Publishing also exposes
+those fields to the authorized original proposer through MCP.
+The original proposer receives no file ID or download token through MCP.
 
 Generated documents are unseen at initial approval. Configure a
 [checkpoint](#checkpoints) on the receiving Action to inspect the generated

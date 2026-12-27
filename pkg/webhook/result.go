@@ -66,9 +66,18 @@ func (e Envelope) NewBearerResultRequest(ctx context.Context, target, outcome st
 	return e.bearerReport(ctx, target, resultBody(outcome, message), now)
 }
 
-func (e Envelope) bearerReport(ctx context.Context, target string, body any, now time.Time) (*http.Request, error) {
+// httpsTarget requires a canonical URL with exactly this path.
+func httpsTarget(target, path string) bool {
 	u, err := url.Parse(target)
-	if err != nil || u.Hostname() == "" || u.User != nil || e.ConnectionID == "" || target != "https://"+u.Host+"/v1/results/"+e.ConnectionID || !executionID.MatchString(e.ExecutionID) || !e.ResultAccess.valid(now.Unix()) {
+	return err == nil && u.Hostname() != "" && u.User == nil && target == "https://"+u.Host+path
+}
+
+func (e Envelope) resultTarget(target string) bool {
+	return e.ConnectionID != "" && httpsTarget(target, "/v1/results/"+e.ConnectionID)
+}
+
+func (e Envelope) bearerReport(ctx context.Context, target string, body any, now time.Time) (*http.Request, error) {
+	if !e.resultTarget(target) || !executionID.MatchString(e.ExecutionID) || !e.ResultAccess.valid(now.Unix()) {
 		return nil, invalid
 	}
 	raw, err := json.Marshal(body)

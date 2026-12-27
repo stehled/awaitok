@@ -164,7 +164,7 @@ func (s *Store) workflowReview(mux *http.ServeMux, d *catalog.Deployment, verify
 			if pending && (page.Editing == st.Name || r.PostForm.Get("decision") == "edit:"+st.Name) {
 				editors = f.variables(d, actions, st, view, bindings)
 			}
-			step := webui.WorkflowStepPage{Variables: editors,
+			step := webui.WorkflowStepPage{Variables: editors, RequestedOutputs: v.Envelope.RequestedOutputs,
 				Checkpoint: st.needsCheckpoint(), ConfirmCheckpoint: a.Approval.RequireConfirmation,
 				Name: st.Name, Depends: st.Parents, State: st.State, Problem: st.Problem,
 				Bindings: bindings, Action: view,
@@ -234,6 +234,9 @@ func (s *Store) workflowReview(mux *http.ServeMux, d *catalog.Deployment, verify
 				if len(fields) > 0 {
 					http.Error(w, fields[0].Pointer+" "+fields[0].Reason, http.StatusUnprocessableEntity)
 					return
+				}
+				if err == nil {
+					err = f.updateRequests(ctx, tx, p, actions)
 				}
 				if err == nil {
 					_, err = tx.Exec("UPDATE workflows SET revision=revision+1 WHERE id=?", f.ID)

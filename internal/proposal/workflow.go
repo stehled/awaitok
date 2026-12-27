@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -72,18 +73,9 @@ CREATE TABLE IF NOT EXISTS output_files(
  execution_id TEXT REFERENCES execution_rounds(execution_id) ON DELETE CASCADE,
  path TEXT NOT NULL,file_id TEXT UNIQUE NOT NULL REFERENCES uploads(id) ON DELETE CASCADE,
  sha TEXT,PRIMARY KEY(execution_id,path));
-CREATE TRIGGER IF NOT EXISTS discard_output_file AFTER DELETE ON output_files BEGIN
- DELETE FROM uploads WHERE id=OLD.file_id AND action_id IS NULL;
-END;
 CREATE TRIGGER IF NOT EXISTS discard_failed_files AFTER UPDATE OF outcome ON execution_rounds
  WHEN NEW.outcome IN ('soft_fail','failed') BEGIN
  DELETE FROM output_files WHERE execution_id=NEW.execution_id;
-END;
-CREATE TRIGGER IF NOT EXISTS discard_unused_outputs AFTER UPDATE OF status ON workflows
- WHEN NEW.status IN ('stopped','succeeded') BEGIN
- DELETE FROM uploads WHERE action_id IS NULL AND id IN (
- SELECT f.file_id FROM output_files f JOIN execution_rounds x USING(execution_id)
- JOIN workflow_steps s ON s.action_id=x.action_id WHERE s.workflow_id=NEW.id AND x.outcome IS NOT NULL);
 END;
 CREATE TABLE IF NOT EXISTS workflow_bindings(
  action_id TEXT PRIMARY KEY REFERENCES actions(id),expression BLOB NOT NULL,
@@ -110,11 +102,12 @@ type workflowStep struct {
 	View                         detail
 }
 
-func stepDetail(d *catalog.Deployment, p catalog.Principal, a catalog.Action, step catalog.Step, expires int64) (detail, error) {
+func stepDetail(d *catalog.Deployment, p catalog.Principal, a catalog.Action, step catalog.Step, requested []string, expires int64) (detail, error) {
 	e, err := binding(a, step.Connection, d.Connections[step.Connection])
 	if err != nil {
 		return detail{}, err
 	}
+	e.RequestedOutputs = requested
 	e.ActionID, e.Revision = uuid.NewString(), 1
 	e.Payload, err = json.Marshal(step.Payload)
 	if err != nil {
@@ -222,8 +215,9 @@ func createWorkflow(ctx context.Context, tx *sql.Tx, d *catalog.Deployment, p ca
 	if err != nil {
 		return "", err
 	}
+	requests := outputRequests(plan, actions)
 	for _, st := range plan.Steps {
-		v, err := stepDetail(d, p, actions[st.Action], st, expires)
+		v, err := stepDetail(d, p, actions[st.Action], st, requests[st.ID], expires)
 		if err != nil {
 			return "", err
 		}
@@ -276,13 +270,15 @@ func (f workflow) allowed(d *catalog.Deployment, p catalog.Principal, permission
 
 func (f workflow) current(d *catalog.Deployment) bool {
 	actions := actionsByType(d)
-	if len(f.Steps) == 0 || len(validateBindings(d, f.bindingPlan())) > 0 {
+	plan := f.bindingPlan()
+	requests := outputRequests(plan, actions)
+	if len(f.Steps) == 0 || len(validateBindings(d, plan)) > 0 {
 		return false
 	}
 	for _, st := range f.Steps {
 		v := st.View
 		a, ok := actions[v.Type]
-		if !ok || a.Checkpoint(st.Checkpoint) != st.Checkpoint || !d.AllowsStep(f.Owner, a, v.Envelope.ConnectionID) || !v.current(a, d) {
+		if !ok || !slices.Equal(requests[st.Name], v.Envelope.RequestedOutputs) || a.Checkpoint(st.Checkpoint) != st.Checkpoint || !d.AllowsStep(f.Owner, a, v.Envelope.ConnectionID) || !v.current(a, d) {
 			return false
 		}
 		if st.TemplateHash == "" {

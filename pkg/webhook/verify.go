@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +35,12 @@ type Verifier struct {
 	Now         func() time.Time
 }
 
+// OutputRequested reports whether AwaitOK requested an optional output path.
+// Required outputs are always due on success.
+func (e Envelope) OutputRequested(path string) bool { return slices.Contains(e.RequestedOutputs, path) }
+
 type Envelope struct {
+	RequestedOutputs  []string        `json:"requested_outputs,omitempty"`
 	ResultAccess      ResultAccess    `json:"-"`
 	ExecutionID       string          `json:"-"`
 	Files             []File          `json:"files,omitempty"`
@@ -80,12 +86,17 @@ const MaxEnvelopeBytes = 1 << 20
 // Verify consumes at most 1 MiB plus one overflow byte. The caller must
 // independently deduplicate the returned key before executing the action.
 func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
+	e, key, _, err := v.verify(r)
+	return e, key, err
+}
+
+func (v Verifier) verify(r *http.Request) (Envelope, string, []byte, error) {
 	target, err := url.Parse(v.TargetURI)
 	if err != nil || target.Host == "" || target.Host != r.Host || target.RequestURI() != r.URL.RequestURI() ||
 		(r.URL.IsAbs() && r.URL.String() != v.TargetURI) ||
 		(r.TLS != nil && target.Scheme != "https") ||
 		r.Method != "POST" || field(r, "Content-Type") != "application/json" || r.Body == nil {
-		return Envelope{}, "", invalid
+		return Envelope{}, "", nil, invalid
 	}
 	key, hash := field(r, "Idempotency-Key"), field(r, "Content-Digest")
 	var access FileAccess
@@ -94,12 +105,12 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 		raw := field(r, expiryHeader)
 		access.Expires, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || access.Token == "" || fmt.Sprint(access.Expires) != raw {
-			return Envelope{}, "", invalid
+			return Envelope{}, "", nil, invalid
 		}
 	}
 	execution := field(r, executionHeader)
 	if len(r.Header.Values(executionHeader)) > 0 && !executionID.MatchString(execution) {
-		return Envelope{}, "", invalid
+		return Envelope{}, "", nil, invalid
 	}
 	var grant ResultAccess
 	if len(r.Header.Values(resultTokenHeader))+len(r.Header.Values(resultExpiryHeader)) > 0 {
@@ -107,17 +118,17 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 		raw := field(r, resultExpiryHeader)
 		grant.Expires, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || execution == "" || grant.Token == "" || fmt.Sprint(grant.Expires) != raw {
-			return Envelope{}, "", invalid
+			return Envelope{}, "", nil, invalid
 		}
 	}
 	if !v.verifySignatures(r, key, hash, access, execution, grant) {
-		return Envelope{}, "", invalid
+		return Envelope{}, "", nil, invalid
 	}
 
 	const limit = MaxEnvelopeBytes
 	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil || len(body) > limit || digest(body) != hash {
-		return Envelope{}, "", invalid
+		return Envelope{}, "", nil, invalid
 	}
 	// Only omission may defer identification to the receiver's local mapping.
 	var wire struct {
@@ -125,16 +136,16 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 		External json.RawMessage `json:"external_account_id"`
 	}
 	if json.Unmarshal(body, &wire) != nil {
-		return Envelope{}, "", invalid
+		return Envelope{}, "", nil, invalid
 	}
 	e := wire.Envelope
 	if (len(e.Files) > 0) != (access.Token != "") {
-		return Envelope{}, "", invalid
+		return Envelope{}, "", nil, invalid
 	}
 	seen := map[string]bool{}
 	for _, f := range e.Files {
 		if !f.valid() || seen[f.ID] {
-			return Envelope{}, "", invalid
+			return Envelope{}, "", nil, invalid
 		}
 		seen[f.ID] = true
 	}
@@ -142,17 +153,17 @@ func (v Verifier) Verify(r *http.Request) (Envelope, string, error) {
 	e.ExecutionID = execution
 	e.ResultAccess = grant
 	if wire.External != nil && (json.Unmarshal(wire.External, &e.ExternalAccountID) != nil || strings.TrimSpace(e.ExternalAccountID) == "") {
-		return Envelope{}, "", invalid
+		return Envelope{}, "", nil, invalid
 	}
 	if e.Destination != v.TargetURI || e.Revision < 1 || key != fmt.Sprintf("%s.%d", e.ActionID, e.Revision) {
-		return Envelope{}, "", invalid
+		return Envelope{}, "", nil, invalid
 	}
 	id, err := uuid.Parse(e.ActionID)
 	if err != nil || id.String() != e.ActionID {
-		return Envelope{}, "", invalid
+		return Envelope{}, "", nil, invalid
 	}
 	e.ContentDigest = hash
-	return e, key, nil
+	return e, key, body, nil
 }
 
 func (v Verifier) verifySignatures(r *http.Request, key, hash string, access FileAccess, execution string, grant ResultAccess) bool {

@@ -5,6 +5,14 @@ action with the returned UUID. Reviewers see the file manifest. After approval,
 the executor downloads the files from a separate origin. The 1 MiB JSON limit
 continues to apply to MCP and the complete webhook body.
 
+An executor can also [return a generated file](workflows.md#upload-a-generated-file).
+
+The [executor SDKs](executor-sdks.md#report-results-and-transfer-files) handle callbacks, uploads and verified downloads.
+For example, one invoice PDF can appear in the producer's History and serve
+as input to two email Actions. Each Action requires its own access checks.
+The shared file counts once against storage. Deleting a reference revokes
+access through that Action. Only the final deletion removes the stored bytes.
+
 ## Try it locally
 
 Run the [integration test](../cmd/awaitok/files_test.go) from the repository root with Go 1.27.
@@ -202,9 +210,17 @@ The retention worker checks for expired files every 250 ms in bounded batches.
 | --- | --- | --- |
 | Reserved or partly uploaded | 15 minutes after reservation | `files.upload.token_ttl_seconds` |
 | Uploaded and unattached | 1 hour after upload completion | `files.upload.unattached_ttl_seconds` |
-| Delivered action | 24 hours after HTTP 200 or 201 | `files.retention.delivered_seconds` |
+| Delivered input | 24 hours after HTTP 200 or 201 | `files.retention.delivered_seconds` |
+| Generated output | 24 hours after AwaitOK accepts the successful result | `files.retention.delivered_seconds` |
 | Rejected or expired action | On rejection or the expiry sweep | Immediate |
 | Unresolved delivery | 7 days from the first suspension, retry exhaustion or `soft_fail` | `files.retention.unresolved_seconds` |
+
+For a generated file, the producer's window starts when AwaitOK accepts the
+result, even if execution took longer than the input file window. An identical
+replay leaves the original deadline unchanged. Payload expiry caps both windows.
+Each consumer acquires its own reference when AwaitOK resolves the inputs.
+Allow enough time for other dependencies to complete before the producer's
+reference expires.
 
 For abandoned reservations and unused uploads, cleanup deletes the entire
 `uploads` row. This frees quota and releases the reservation
@@ -360,19 +376,17 @@ Pin the Files API origin in executor configuration. Use
 `Authorization: Bearer akd_…`. HEAD and Range are supported. Verify the
 complete file after reassembly. Never follow redirects with the credential.
 
-With the [Go helper](../pkg/webhook/files.go), call `Verifier.Verify` first,
-authorize the account and operation, and check the durable receipt.
-For each file, use a fresh temporary writer and discard any partial output
-on error.
+With an [executor SDK](executor-sdks.md), verify the delivery with `Trust.Verify`
+and check the durable receipt first. For each file, `DownloadFile` publishes
+the target only after checking the size and SHA-256.
 
 ```go
-if err := envelope.Download(ctx, configuredOrigin, file.ID, staging); err != nil {
+if err := client.DownloadFile(ctx, envelope, file.ID, localPath); err != nil {
     return err
 }
 ```
 
-Publish staged output only after successful verification. Choose local
-storage names independently of user filenames. Deduplicate by the signed
+Choose local storage names independently of user filenames. Deduplicate by the signed
 idempotency key and check the original digest. A retry may update the
 download grant on an existing job without repeating its effect. For
 asynchronous work, persist the job and protect the token before returning

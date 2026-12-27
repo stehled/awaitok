@@ -139,8 +139,8 @@ func validateBindings(d *catalog.Deployment, plan catalog.Plan) []fieldError {
 		sources[s.ID] = s
 	}
 	actions := actionsByType(d)
-	used := map[sourceRef]bool{}
 	for i, s := range plan.Steps {
+		used := map[sourceRef]bool{}
 		for path, expr := range s.Bindings {
 			problem := []fieldError{{fmt.Sprintf("/steps/%d/bindings/%s", i, escape.Replace(path)), "expected an allowed reference to a direct dependency and an absent destination"}}
 			if _, exists := s.Payload[strings.TrimPrefix(path, "/")]; exists {
@@ -179,6 +179,59 @@ func validateBindings(d *catalog.Deployment, plan catalog.Plan) []fieldError {
 					used[ref] = true
 				}
 			}
+		}
+	}
+	return nil
+}
+
+// Only approved references request optional outputs. Repeated references
+// across consumers produce a single, deterministically ordered request.
+func outputRequests(plan catalog.Plan, actions map[string]catalog.Action) map[string][]string {
+	sources := map[string]catalog.Action{}
+	for _, s := range plan.Steps {
+		sources[s.ID] = actions[s.Action]
+	}
+	requests := map[string][]string{}
+	for _, s := range plan.Steps {
+		for _, raw := range s.Bindings {
+			expr, err := parseBinding(raw)
+			if err != nil {
+				continue
+			} // validateBindings reports invalid expressions.
+			for _, term := range expr.terms {
+				ref := term.ref
+				source := sources[ref.Step]
+				if ref.Step != "" && source.OutputValidator != nil && !source.OutputRequired(ref.Path) {
+					requests[ref.Step] = append(requests[ref.Step], ref.Path)
+				}
+			}
+		}
+	}
+	for id, paths := range requests {
+		slices.Sort(paths)
+		requests[id] = slices.Compact(paths)
+	}
+	return requests
+}
+
+// Editing a consumer can add or remove a request on a different step.
+// Graph validation excludes self-references, so that producer is unchanged
+// by saveStep and gets its own revision in the same transaction.
+func (f workflow) updateRequests(ctx context.Context, tx *sql.Tx, p catalog.Principal, actions map[string]catalog.Action) error {
+	requests := outputRequests(f.bindingPlan(), actions)
+	for _, st := range f.Steps {
+		e := st.View.Envelope
+		if slices.Equal(e.RequestedOutputs, requests[st.Name]) {
+			continue
+		}
+		e.RequestedOutputs = requests[st.Name]
+		e.Revision++
+		body, err := marshalEnvelope(e)
+		if err != nil {
+			return err
+		}
+		if err = storeEdit(ctx, tx, p, e.ActionID, e.Revision, body, reviewNow().UnixMilli()); err != nil {
+			return err
 		}
 	}
 	return nil

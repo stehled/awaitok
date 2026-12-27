@@ -42,7 +42,7 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 		return nil
 	}
 	if len(page.Files) > 0 {
-		if err := q.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM uploads WHERE action_id=?)", v.ID).Scan(&page.FilesExpired); err != nil {
+		if err := filesExpired(ctx, q, v.ID, false, &page.FilesExpired); err != nil {
 			return err
 		}
 	}
@@ -264,14 +264,18 @@ func saveEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, v detail, a 
 	if now >= v.Expires {
 		return []fieldError{{"", "Approval deadline passed"}}, nil
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO revisions(action_id,revision,envelope,hash) VALUES(?,?,?,?)", v.ID, e.Revision, body, digest(body)); err != nil {
-		return nil, err
+	return nil, storeEdit(ctx, tx, p, v.ID, e.Revision, body, now)
+}
+
+func storeEdit(ctx context.Context, tx *sql.Tx, p catalog.Principal, id string, revision int64, body []byte, now int64) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO revisions(action_id,revision,envelope,hash) VALUES(?,?,?,?)", id, revision, body, digest(body)); err != nil {
+		return err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE actions SET status=CASE WHEN status='waiting' THEN status ELSE 'pending' END, current_revision=? WHERE id=?", e.Revision, v.ID); err != nil {
-		return nil, err
+	if _, err := tx.ExecContext(ctx, "UPDATE actions SET status=CASE WHEN status='waiting' THEN status ELSE 'pending' END, current_revision=? WHERE id=?", revision, id); err != nil {
+		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,'edited',?,?,?)", v.ID, e.Revision, now, p.Issuer, p.Subject)
-	return nil, err
+	_, err := tx.ExecContext(ctx, "INSERT INTO audit(action_id,revision,event,at,issuer,subject) VALUES(?,?,'edited',?,?,?)", id, revision, now, p.Issuer, p.Subject)
+	return err
 }
 
 // Removal is limited to an editable scalar property or a direct item of

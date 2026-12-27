@@ -64,6 +64,7 @@ func (v detail) current(a catalog.Action, d *catalog.Deployment) bool {
 	if err != nil {
 		return false
 	}
+	expected.RequestedOutputs = e.RequestedOutputs
 	expected.Files = e.Files
 	expected.ActionID, expected.Revision, expected.Payload = v.ID, v.Revision, e.Payload
 	data, err := json.Marshal(expected)

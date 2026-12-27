@@ -20,6 +20,7 @@ The body is an object. Read [a complete example](../testdata/signatures/ed25519/
 | destination | Exact configured target URI, without query or fragment |
 | signature_profile, auth_mode, auth_header | Selected profile and authentication settings. Header name applies to API keys. No credential values. |
 | files | Optional [attachment manifest](attachments.md#signed-download-access) for this revision. |
+| requested_outputs | Optional sorted list of [requested output paths](workflows.md#outputs-on-demand), for example `["/pdf"]`. Required fields always apply. |
 | config_sha256 | Opaque fingerprint of the approved configuration |
 
 Use the [RFC 9530](https://www.rfc-editor.org/rfc/rfc9530) field value `sha-256=:BASE64:` for Content-Digest. BASE64 encodes the 32-byte SHA-256 of the entire body. Idempotency-Key concatenates action_id, a literal dot and revision in decimal without leading zeroes. Recompute both before accepting.
@@ -130,6 +131,8 @@ downloads or result reports changes the Connection binding.
 
 ## Execution results
 
+The [executor SDKs](executor-sdks.md#report-results-and-transfer-files) handle callbacks, uploads and verified downloads.
+
 A 200 or 201 acknowledges durable receipt. An executor may later report
 one outcome per execution. Configure a separate top-level listener, for example
 `"result_listen": "127.0.0.1:8084"`. Forward only the result path from a
@@ -193,10 +196,6 @@ After verifying the webhook, keep `Envelope.ExecutionID` and
 from JSON serialization. Never log the token. Send the callback only to
 the trusted, locally configured URL and disable redirects.
 
-```go
-req, err := original.NewBearerResultRequest(ctx, resultURL, "succeeded", time.Now())
-```
-
 ```http
 POST /v1/results/personal HTTP/1.1
 Host: results.example.org
@@ -251,11 +250,8 @@ sequenceDiagram
 After verifying the original request, retain its action ID, revision,
 Connection ID, configuration digest and `Envelope.ExecutionID`. Pin the
 callback URL locally.
-Generate a fresh signed request for each retry and disable redirects.
-
-```go
-req, err := executorSigner.NewResultRequest(ctx, resultURL, original, "succeeded", time.Now())
-```
+Generate a fresh signed request for each retry and disable redirects. The SDK
+clients do this when configured with a signer.
 
 The request uses the webhook signature format and the original delivery
 key. The JSON envelope has type `awaitok.result.v1`, destination equal to
@@ -273,8 +269,7 @@ every outcome and in both modes.
 ```
 
 ```go
-req, err := original.NewBearerResultRequest(ctx, resultURL, "hard_fail", time.Now(), "Card declined by the bank")
-req, err = executorSigner.NewResultRequest(ctx, resultURL, original, "hard_fail", time.Now(), "Card declined by the bank")
+err := client.Report(ctx, envelope, "hard_fail", "Card declined by the bank")
 ```
 
 A signed callback carries the same object as its payload. For an outcome alone, the signed payload stays a plain string. Upgrade AwaitOK before executors start

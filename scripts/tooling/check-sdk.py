@@ -24,7 +24,7 @@ class Receiver(BaseHTTPRequestHandler):
         args = [self.server.trust, self.command, "http://" + self.headers["Host"] + self.path,
                 list(self.headers.raw_items())]
         try:
-            result = awaitok.verify(*args, body, binary=cli)
+            result = awaitok.verify(*args, body)
         except ValueError:
             result = None
         check = subprocess.run(["node", "scripts/tooling/check-sdk.cjs"], input=json.dumps(
@@ -59,7 +59,7 @@ url = "https://results.example.org/v1/results/local"
 assert awaitok.bearer_result(example, url, "hard_fail")["allow_redirects"] is False
 assert awaitok.bearer_result(example, url, "succeeded")["json"] == {"outcome": "succeeded"}
 note = awaitok.bearer_result(example, url, "hard_fail", "é" * 2000)["json"]
-assert note == {"outcome": "hard_fail", "message": "é" * 1000}
+assert note == {"outcome": "hard_fail", "message": "é" * 999 + "…"}
 for bad in (url + "/other", url.replace("https:", "http:")):
     try:
         awaitok.bearer_result(example, bad, "succeeded")

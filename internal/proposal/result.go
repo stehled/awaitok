@@ -103,7 +103,7 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 		if outcome == "hard_fail" {
 			outcome = "failed"
 		}
-		normalized, ok := normalizeOutput(actions[v.Type], outcome, output)
+		normalized, ok := normalizeOutput(actions[v.Type], v.Envelope.RequestedOutputs, outcome, output)
 		if !ok {
 			w.WriteHeader(400)
 			return
@@ -133,10 +133,11 @@ func (s *Store) Results(d *catalog.Deployment) http.Handler {
 			return
 		}
 		if upload != nil {
+			result.RequestedOutputs = v.Envelope.RequestedOutputs
 			s.reserveOutput(w, r, tx, d, actions[v.Type], result, *upload)
 			return
 		}
-		if normalized != nil && !sealOutputs(tx, actions[v.Type], result.ExecutionID, normalized) {
+		if normalized != nil && !sealOutputs(tx, actions[v.Type], v.Envelope, result.ExecutionID, normalized) {
 			w.WriteHeader(400)
 			return
 		}
@@ -224,7 +225,7 @@ func (s *Store) retryExecution(ctx context.Context, tx *sql.Tx, v detail, a cata
 	}
 	for _, file := range v.Envelope.Files {
 		var present bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM uploads WHERE action_id=? AND id=? AND sha=?)", v.ID, file.ID, file.SHA256).Scan(&present); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM action_files WHERE action_id=? AND output=0 AND id=? AND sha=?)", v.ID, file.ID, file.SHA256).Scan(&present); err != nil {
 			return err
 		}
 		if !present {

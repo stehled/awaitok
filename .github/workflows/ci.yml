@@ -21,9 +21,16 @@ jobs:
           go-version: '1.27.5'
       - run: python3 scripts/test-release-plan.py
       - run: go mod download && go mod verify
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
       - name: Validate documentation, example deployments and SDKs
         run: |
           npm ci --prefix scripts/tooling --ignore-scripts
+          npm ci --prefix pkg/typescript --ignore-scripts
+          python3 -m venv "$RUNNER_TEMP/sdk-venv"
+          source "$RUNNER_TEMP/sdk-venv/bin/activate"
+          python3 -m pip install -r pkg/python/requirements.txt
           bash scripts/check-toolkit.sh
       - name: Test Go and render browser fixtures
         run: |

@@ -116,9 +116,17 @@ func TestWorkflowOutput(t *testing.T) {
 					t.Fatal(string(b))
 				}
 			}
+			history := func(visible bool) {
+				body := x.review("/history/"+e.ActionID, nil, 200)
+				if strings.Contains(body, "private") || strings.Contains(body, "FV42") != visible {
+					t.Fatal("unexpected output visibility")
+				}
+			}
+			history(false)
 			view("get_action", "action_id", e.ActionID, false)
 			view("get_workflow", "workflow_id", id, false)
 			x.d.PublishedOutputs = []catalog.Endpoint{{Action: "note.create", Connection: "personal", Path: "/number"}}
+			history(true)
 			view("get_action", "action_id", e.ActionID, true)
 			view("get_workflow", "workflow_id", id, true)
 			if _, err = x.db.Exec("UPDATE actions SET completed_at=0 WHERE id=?", e.ActionID); err != nil {
@@ -248,5 +256,66 @@ func TestWorkflowVariableEdits(t *testing.T) {
 	x.restart()
 	if body := x.review(path, nil, 200); !strings.Contains(body, "{{root.number}}") || !strings.Contains(body, "Revision 4") {
 		t.Fatal("literal or revision lost")
+	}
+}
+
+func TestOptionalOutputEdits(t *testing.T) {
+	x := outputFixture(t)
+	transfer := x.d.WorkflowTransfers[0]
+	transfer.From.Path = "/internal"
+	x.d.WorkflowTransfers = append(x.d.WorkflowTransfers, transfer)
+	plan := diamond()
+	plan.Steps = plan.Steps[1:]
+	id := x.call("propose_workflow", plan, false)["workflow_id"].(string)
+	path := "/workflows/" + id
+	for i, text := range []string{`[{"step":"root","path":"/internal"}]`, `["fixed"]`, `[{"step":"root","path":"/internal"}]`} {
+		h, err := Review(x.d, x.Store, x.verify)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := formFor(x.request(h, path+"?edit=left", nil, 200), "edit:left")
+		f.Set("parts:/title", text)
+		x.request(h, path, f, 303)
+		if strings.Contains(x.review(path, nil, 200), "Requested outputs") != (i != 1) {
+			t.Fatal("stale request", i)
+		}
+	}
+	x.restart()
+	x.decide(id, "approve")
+	ctx := t.Context()
+	first, n, err := x.claim(ctx, x.d, actionsByType(x.d), "[]", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = x.finishAttempt(ctx, first, n, "retrying", 0, 503); err != nil {
+		t.Fatal(err)
+	}
+	retry := x.accepted()
+	if !first.Envelope.OutputRequested("/internal") || !retry.OutputRequested("/internal") || first.Envelope.ExecutionID != retry.ExecutionID {
+		t.Fatal("transport retry changed request")
+	}
+	fail, err := retry.NewBearerResultRequest(ctx, x.d.Connections["personal"].ResultURL, "soft_fail", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.report(fail, 201)
+	if _, err = x.db.Exec("UPDATE outbox SET next_attempt_at=0"); err != nil {
+		t.Fatal(err)
+	}
+	e := x.accepted()
+	if retry.ExecutionID == e.ExecutionID {
+		t.Fatal("execution retry reused ID")
+	}
+	if e.Revision != 4 || !e.OutputRequested("/internal") || e.OutputRequested("/number") {
+		t.Fatal(e.Revision, e.RequestedOutputs)
+	}
+	output := map[string]string{"number": "FV42"}
+	for _, code := range []int{400, 201} {
+		r, err := e.NewBearerOutputRequest(t.Context(), x.d.Connections["personal"].ResultURL, output, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		x.report(r, code)
+		output["internal"] = "requested"
 	}
 }

@@ -86,7 +86,7 @@ func Load(path string) (*Deployment, error) {
 		return nil, err
 	}
 	d := Deployment{Files: defaultFiles(), Management: Management{Listen: DefaultManagement}, Retention: Retention{Payload: 30, Audit: 365, Idempotency: 365, Unresolved: 90}}
-	if err := decode("deployment", b, &d); err != nil {
+	if err := DecodeFixture("deployment", b, &d); err != nil {
 		return nil, err
 	}
 	if endpoint, err := netip.ParseAddrPort(d.Management.Listen); err != nil || endpoint.Port() != 0 && (d.Management.Listen == d.Access.MCP.Listen || d.Management.Listen == d.Access.UI.Listen) {
@@ -145,7 +145,7 @@ func Load(path string) (*Deployment, error) {
 		if fmt.Sprintf("%x", sha256.Sum256(raw)) != a.SHA256 {
 			return nil, fmt.Errorf("%s: sha256 mismatch", a.Contract)
 		}
-		if err := decode("contract", raw, &a.Definition); err != nil {
+		if err := DecodeFixture("contract", raw, &a.Definition); err != nil {
 			return nil, fmt.Errorf("%s: %w", a.Contract, err)
 		}
 		if a.Definition.Type != a.Type {

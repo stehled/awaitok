@@ -165,6 +165,7 @@ func (s *Store) download(w http.ResponseWriter, r *http.Request, d *catalog.Depl
 		http.NotFound(w, r)
 		return
 	}
+	output := false
 	if verify == nil {
 		view := detail{item: item{ID: id, Revision: revision}, Hash: hash, Bytes: raw, Envelope: e}
 		if status != "approved" || current != revision || !view.current(actionsByType(d)[kind], d) || !s.authorizeDownload(r, d.Connections[conn], e) {
@@ -180,13 +181,21 @@ func (s *Store) download(w http.ResponseWriter, r *http.Request, d *catalog.Depl
 			http.NotFound(w, r)
 			return
 		}
+		if status == "approved" && current == revision && allowed("history") && !slices.ContainsFunc(e.Files, func(f webhook.File) bool { return f.ID == file }) {
+			e.Files, err = outputAttachments(ctx, s.db, id, revision)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			output = true
+		}
 	}
 	for _, f := range e.Files {
 		if f.ID != file {
 			continue
 		}
 		var exists int
-		if s.db.QueryRowContext(ctx, "SELECT 1 FROM uploads WHERE action_id=? AND id=? AND sha=?", id, file, f.SHA256).Scan(&exists) != nil {
+		if s.db.QueryRowContext(ctx, "SELECT 1 FROM action_files WHERE action_id=? AND output=? AND id=? AND sha=?", id, output, file, f.SHA256).Scan(&exists) != nil {
 			http.NotFound(w, r)
 			return
 		}

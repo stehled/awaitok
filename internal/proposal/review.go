@@ -55,6 +55,7 @@ func (v detail) page(d *catalog.Deployment) webui.Action {
 }
 
 type queryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
