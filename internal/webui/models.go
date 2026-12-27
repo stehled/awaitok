@@ -187,6 +187,8 @@ type WorkflowStepPage struct {
 	Depends                       []string
 	Bindings                      []BindingPreview
 	CanEdit                       bool
+	CanAddCheckpoint              bool
+	CanRemoveCheckpoint           bool
 	Action                        Action
 }
 

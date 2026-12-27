@@ -132,6 +132,31 @@ summary { color: var(--accent); min-height: 46px; }
 }
 .workflow-step h2 code { color: var(--muted); }
 .workflow-step > .meta { display: block; margin-top: .25rem; }
+.workflow-step:has(> .checkpoint) { border-top: 0; padding-top: 0; }
+.checkpoint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-height: 44px;
+  margin-bottom: .75rem;
+  color: var(--muted);
+  font-size: .9rem;
+  scroll-margin-top: 1rem;
+}
+.checkpoint::before, .checkpoint::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.checkpoint > * { flex: none; }
+.checkpoint > span { max-width: 70%; text-align: center; }
+.checkpoint strong { color: var(--ink); }
+.checkpoint > form > button { flex: none; min-height: 44px; padding: .35rem .6rem; color: var(--accent); background: none; font-size: inherit; }
+.checkpoint .icon { width: 1rem; height: 1rem; }
+.menu { position: relative; }
+.checkpoint .menu .icon { width: 1.4rem; height: 1.4rem; }
+.menu summary { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border-radius: 10px; list-style: none; cursor: pointer; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary:hover, .menu[open] summary { background: var(--soft); }
+.menu form { position: absolute; z-index: 1; right: 0; top: 100%; width: max-content; }
+.menu button { min-height: 44px; font-size: inherit; box-shadow: 0 4px 16px #0003; }
 .workflow-step .review { margin-top: 1rem; align-items: start; }
 .bindings { border-top: 1px solid var(--border); padding-top: 1rem; margin-top: .75rem; }
 .bindings dd { white-space: normal; }
@@ -195,9 +220,9 @@ summary { color: var(--accent); min-height: 46px; }
   gap: 2.8rem;
   padding: .5rem 1rem;
 }
-.graph-layer { gap: .65rem; }
-.graph svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.graph svg path {
+.graph-layer { gap: .65rem; align-items: stretch; }
+.graph > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.graph > svg path {
   fill: none;
   stroke: var(--accent);
   stroke-width: 1.6;
@@ -209,6 +234,7 @@ summary { color: var(--accent); min-height: 46px; }
   position: relative;
   display: grid;
   justify-items: center;
+  align-content: center;
   width: clamp(7rem, 35vw, 9rem);
   gap: .4rem;
   border: 1px solid var(--border);
@@ -219,6 +245,23 @@ summary { color: var(--accent); min-height: 46px; }
   border-radius: .8rem;
   text-decoration: none;
 }
+.graph .gate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  justify-self: stretch;
+  margin: -.85rem -.5rem .35rem;
+  padding: .2rem;
+  border-bottom: 1px dashed var(--accent);
+  border-radius: .75rem .75rem 0 0;
+  background: var(--soft);
+  color: var(--accent);
+  font-size: .8rem;
+  font-weight: 650;
+}
+.graph .gate .icon { width: .85rem; height: .85rem; stroke-width: 2.6; }
+.graph a:has(.gate) { align-content: start; }
 .graph a:hover, .graph a:focus-visible { border-color: var(--accent); background: var(--soft); }
 .graph .state[data-state="waiting"] { background: var(--surface); color: var(--muted); }
 .history-flow small { text-align: end; }

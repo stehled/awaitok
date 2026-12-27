@@ -121,7 +121,8 @@ func (s *Store) workflowReview(mux *http.ServeMux, d *catalog.Deployment, verify
 		}
 		pending := f.Status == "pending"
 		canApprove := f.allowed(d, p, "approve")
-		if pending && !canApprove || !pending && !f.allowed(d, p, "history") {
+		canReadHistory := f.allowed(d, p, "history")
+		if pending && !canApprove || !pending && !canReadHistory {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -164,9 +165,15 @@ func (s *Store) workflowReview(mux *http.ServeMux, d *catalog.Deployment, verify
 			if pending && (page.Editing == st.Name || r.PostForm.Get("decision") == "edit:"+st.Name) {
 				editors = f.variables(d, actions, st, view, bindings)
 			}
+			// Do not offer a checkpoint that this reviewer could not release, or one
+			// before a root step, which starts right after the plan is approved.
+			hasFiles := len(view.Files) > 0 || slices.ContainsFunc(bindings, func(b webui.BindingPreview) bool { return b.Files })
+			canRelease := canReadHistory && (!hasFiles || view.CanReadFiles)
 			step := webui.WorkflowStepPage{Variables: editors, RequestedOutputs: v.Envelope.RequestedOutputs,
 				Checkpoint: st.needsCheckpoint(), ConfirmCheckpoint: a.Approval.RequireConfirmation,
-				Name: st.Name, Depends: st.Parents, State: st.State, Problem: st.Problem,
+				CanAddCheckpoint:    pending && canRelease && len(st.Parents) > 0 && !st.needsCheckpoint(),
+				CanRemoveCheckpoint: pending && st.removableCheckpoint(actions[v.Type]),
+				Name:                st.Name, Depends: st.Parents, State: st.State, Problem: st.Problem,
 				Bindings: bindings, Action: view,
 				CanEdit: len(editors) > 0 || len(view.Editors) > 0 || slices.ContainsFunc(bindings, func(b webui.BindingPreview) bool { return len(b.EditParts) > 0 }),
 			}
@@ -239,13 +246,19 @@ func (s *Store) workflowReview(mux *http.ServeMux, d *catalog.Deployment, verify
 					err = f.updateRequests(ctx, tx, p, actions)
 				}
 				if err == nil {
-					_, err = tx.Exec("UPDATE workflows SET revision=revision+1 WHERE id=?", f.ID)
+					err = f.revise(ctx, tx, p, "edited")
 				}
-				if err == nil {
-					f, err = loadWorkflow(ctx, tx, f.ID)
-				}
-				if err == nil {
-					err = f.record(tx, p, "edited")
+			case pending && (strings.HasPrefix(op, "add_checkpoint:") || strings.HasPrefix(op, "remove_checkpoint:")) && len(form) == 4:
+				kind, name, _ := strings.Cut(op, ":")
+				i := slices.IndexFunc(f.Steps, func(st workflowStep) bool { return st.Name == name })
+				switch {
+				case i >= 0 && kind == "add_checkpoint" && page.Steps[i].CanAddCheckpoint:
+					err = f.addCheckpoint(ctx, tx, p, f.Steps[i])
+				case i >= 0 && kind == "remove_checkpoint" && page.Steps[i].CanRemoveCheckpoint:
+					err = f.removeCheckpoint(ctx, tx, p, f.Steps[i], actions[f.Steps[i].View.Type])
+				default:
+					http.Error(w, "checkpoint unavailable", http.StatusConflict)
+					return
 				}
 			case f.Status == "running" && (strings.HasPrefix(op, "checkpoint:") || strings.HasPrefix(op, "reject_checkpoint:")):
 				kind, name, _ := strings.Cut(op, ":")

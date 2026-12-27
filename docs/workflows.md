@@ -87,7 +87,8 @@ the whole Workflow requires confirmation.
 The execution graph shows the dependencies reviewed for approval. Select a
 Step to inspect its inputs. Arrows require confirmed success. Independent
 branches can run in parallel and a join waits for every incoming Step.
-The graph shows dependencies, not scheduled times.
+The graph shows dependencies, not scheduled times. A **Checkpoint** band on top of a
+Step marks where the Workflow pauses for another review.
 
 ### Checkpoints
 
@@ -109,6 +110,21 @@ on a Step. AwaitOK uses the stricter policy and includes it in the reviewed
 plan. `list_action_types` reports the deployment minimum alongside the input
 and output schemas. `get_workflow` reports each effective mode and, while
 awaiting review, status `checkpoint` and `checkpoint_deadline`.
+
+While a Workflow is pending, an Approver can select **Add checkpoint** on the
+divider above a dependent Step that would otherwise be sent without a second review. This sets
+its mode to `always`. The control is absent on Steps without dependencies because
+they start as soon as the plan is approved. To restore the previous mode,
+open the checkpoint's menu and select **Remove checkpoint**. Each change saves a new Workflow
+revision to review and approve. Only Approvers who could release the checkpoint
+can add one: they need history rights on every Step, and `read_files` if the
+Step has attachments.
+
+Approvers cannot remove a checkpoint set by the deployment or requested by the
+Proposer. `after_resolution` applies only while the Step has bound inputs. If an
+Approver replaces the last one with literal text, the initial Workflow approval
+covers the final content and no second review follows. Use `always` to require one
+regardless of edits.
 
 After the dependencies succeed, AwaitOK resolves and validates the inputs
 once. The Inbox links to the final payload, attachment manifest and SHA-256

@@ -265,6 +265,15 @@ func TestWorkflowInvoice(t *testing.T) {
 	plan.Steps[2] = plan.Steps[1]
 	plan.Steps[2].ID = "archive"
 	d.Actions[1].Workflow.Checkpoint = "none"
+	plan.RequestID = "readers"
+	draft := "/workflows/" + x.call("propose_workflow", plan, false)["workflow_id"].(string)
+	offered := strings.Contains(x.review(draft, nil, 200), "add_checkpoint:email")
+	delete(grants, "read_files")
+	if !offered || strings.Contains(x.review(draft, nil, 200), "add_checkpoint:email") {
+		t.Fatal("a checkpoint with files must be offered only to file readers")
+	}
+	grants["read_files"] = readers
+	plan.RequestID = "parallel"
 	propose()
 	producer := deliver("billing")
 	if len(producer.RequestedOutputs) != 1 || !producer.OutputRequested("/pdf") {

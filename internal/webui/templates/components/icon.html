@@ -8,6 +8,8 @@
 {{else if eq . "next"}}<path d="M9 6l6 6-6 6"/>
 {{else if eq . "back"}}<path d="M10 5l-7 7 7 7M3 12h18"/>
 {{else if eq . "plus"}}<path d="M5 12h14M12 5v14"/>
+{{else if eq . "more"}}<path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/>
+{{else if eq . "pause"}}<path d="M8 5v14M16 5v14"/>
 {{else if eq . "check"}}<path d="M4 13l5 5L20 6"/>
 {{else if eq . "cross"}}<path d="M6 6l12 12M6 18L18 6"/>
 {{end}}
