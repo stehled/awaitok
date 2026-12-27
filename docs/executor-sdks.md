@@ -45,7 +45,7 @@ python3 -c 'from awaitok import ExecutorClient, verify'
 ```
 
 For TypeScript, use Node.js 24.6 or newer with ML-DSA support. The module
-uses Node crypto, Ajv with formats and a duplicate-key check. This example
+uses Node crypto, Ajv and a duplicate-key check. This example
 compiles CommonJS next to the source so Node can resolve the dependencies
 and the relative schema path.
 
@@ -56,8 +56,7 @@ node -e 'require("./pkg/typescript/awaitok.js")'
 ```
 
 When packaging the SDK elsewhere, preserve `../schema/contract-v1.json`
-relative to the module. Existing calls that pass a binary path to `verify`
-remain compatible. The argument is ignored. Install the new dependencies before upgrading either module.
+relative to the module.
 
 ## Trust configuration
 
@@ -178,7 +177,8 @@ Clients do not retry automatically.
 
 For large files use `upload_file` and `download_file`, or `uploadFile` and
 `downloadFile`. They stream without buffering the file in memory. A stream
-passed to `upload_output` or `uploadOutput` also needs its exact size.
+passed to `upload_output` or `uploadOutput` also needs its exact size. A
+source with a different length fails before the upload completes.
 
 On the receiving executor, choose a file ID from the verified envelope's
 `files` list. Every download checks the size and SHA-256. `download_file` and

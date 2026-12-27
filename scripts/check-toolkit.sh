@@ -16,5 +16,5 @@ cmp internal/catalog/example/note.create.json examples/config/note.create.json
 cmp examples/config/note.create.json examples/publisher/.well-known/awaitok/v1/note.create.json
 npm run build --prefix pkg/typescript
 python3 scripts/tooling/check-sdk.py
-AWAITOK_NATIVE_SDK=1 go test -count=1 -run "^TestExecutorClient$" ./pkg/webhook
+AWAITOK_NATIVE_SDK=1 go test -count=1 -run "^Test(ExecutorClient|PayloadFormats)$" ./pkg/webhook
 node scripts/tooling/site.mjs

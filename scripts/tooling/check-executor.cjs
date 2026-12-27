@@ -147,6 +147,22 @@ async function check() {
   const source = path.join(path.dirname(process.env.NODE_EXTRA_CA_CERTS), "file.pdf");
   const content = Buffer.from("PDF!".repeat(65537));
   fs.writeFileSync(source, content);
+  for (const size of [content.length - 1, content.length + 1])
+    await assert.rejects(
+      client.uploadOutput("/pdf", "file.pdf", "application/pdf", Readable.from([content]), size),
+      ExecutorError,
+    );
+  // One chunk of exactly the wrong size must not complete before the next arrives.
+  await assert.rejects(
+    client.uploadOutput(
+      "/pdf",
+      "file.pdf",
+      "application/pdf",
+      Readable.from([content.subarray(0, 4), content.subarray(4)]),
+      4,
+    ),
+    ExecutorError,
+  );
   if (options.signer?.profile === "ed25519") {
     assert.equal(
       await client.uploadOutput(

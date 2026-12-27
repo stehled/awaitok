@@ -21,6 +21,7 @@ import (
 func TestExecutorClient(t *testing.T) {
 	for _, mode := range []string{"bearer", webhook.Ed25519, webhook.MLDSA44, webhook.Hybrid} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			signer, verifier := profiles(t, "client")
 			signer.Profile, verifier.Profile, verifier.Now = mode, mode, nil
 			const id = "6f0b976d-b00e-40be-b88f-63bc2dfa0029"
@@ -52,8 +53,13 @@ func TestExecutorClient(t *testing.T) {
 					return
 				}
 				if r.Method == "PUT" && r.URL.Path == path {
+					// An aborted TLS upload may otherwise only surface at the next keepalive.
+					_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(3 * time.Second))
 					data, err := io.ReadAll(r.Body)
-					if err != nil || string(data) != content || r.ContentLength != int64(len(content)) || r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("Content-Type") != "application/pdf" || r.Header.Get("If-None-Match") != "*" {
+					if err != nil {
+						return // The client aborted a source with a wrong size.
+					}
+					if string(data) != content || r.ContentLength != int64(len(content)) || r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("Content-Type") != "application/pdf" || r.Header.Get("If-None-Match") != "*" {
 						t.Error("wrong upload")
 					}
 					uploads.Add(1)
@@ -132,6 +138,16 @@ func TestExecutorClient(t *testing.T) {
 				}
 			}
 			checkTransfers(t, c, e, id, content, &uploads)
+			// The declared size must match the source, or nothing gets sealed.
+			for _, size := range []int64{file.Size - 1, file.Size + 1} {
+				uploads.Store(0)
+				wrong := file
+				wrong.Size = size
+				if _, err := c.UploadOutput(t.Context(), e, wrong, strings.NewReader(content)); err == nil || uploads.Load() != 0 {
+					t.Fatal("accepted a wrong upload size", size, err)
+				}
+			}
+			uploads.Store(1)
 			if err := c.ReportOutput(t.Context(), e, map[string]string{"pdf": id}); err != nil {
 				t.Fatal(err)
 			}

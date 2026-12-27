@@ -13,8 +13,6 @@ func CheckJSON(raw []byte) error { return contract.CheckJSON(raw) }
 
 func compile(raw []byte) (*jsonschema.Schema, error) { return contract.Compile(raw) }
 
-func decode(kind string, raw []byte, out any) error { return contract.Decode(kind, raw, out) }
-
 // DecodeFixture checks operator input against an embedded offline schema.
 func DecodeFixture(kind string, raw []byte, out any) error { return contract.Decode(kind, raw, out) }
 

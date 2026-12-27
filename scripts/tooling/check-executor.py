@@ -158,6 +158,12 @@ with TemporaryDirectory() as tmp:
     path = Path(tmp) / "file.pdf"
     content = b"PDF!" * 65537
     path.write_bytes(content)
+    for size in (len(content) - 1, len(content) + 1):
+        try:
+            client.upload_output("/pdf", "file.pdf", "application/pdf", io.BytesIO(content), size=size)
+        except ExecutorError:
+            continue
+        raise AssertionError("wrong upload size accepted")
     profile = options.get("signer", {}).get("profile")
     if profile == "ed25519":
         assert (

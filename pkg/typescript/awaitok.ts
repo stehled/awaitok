@@ -11,12 +11,12 @@ import { open, rename, unlink } from "node:fs/promises";
 import { Readable, Writable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { readFileSync, openSync, readSync, closeSync } from "node:fs";
+import { isIPv4, isIPv6 } from "node:net";
 import { request as http, type IncomingMessage } from "node:http";
 import { request as https } from "node:https";
 import { join, isAbsolute, basename, dirname } from "node:path";
 import type { ValidateFunction } from "ajv";
 import Ajv from "ajv/dist/2020";
-import addFormats from "ajv-formats";
 import { visit } from "jsonc-parser";
 
 export interface Verifier {
@@ -125,6 +125,16 @@ function check(ok: unknown): asserts ok {
   if (!ok) throw new Error("invalid AwaitOK data");
 }
 
+// Grants expire within a day. The prefix separates their purposes.
+function checkGrant(prefix: "akd" | "akr", token: string, expires: number, at = now()) {
+  check(
+    new RegExp(`^${prefix}_[A-Za-z0-9_-]{43}$`).test(token) &&
+      Number.isSafeInteger(expires) &&
+      at < expires &&
+      expires <= at + 86400,
+  );
+}
+
 function decode(text: string) {
   const data = Buffer.from(text, "base64");
   check(data.toString("base64") === text);
@@ -159,8 +169,83 @@ function parse(raw: Uint8Array) {
   });
 }
 
+// Formats follow the validator that AwaitOK runs before approval, so an executor
+// never rejects an approved value. testdata/contracts/formats.json pins them.
+const two = "(\\d{2}|\\+\\d|-0)";
+const timePattern = new RegExp(
+  `^${two}:${two}:${two}(?:\\.\\d+)?(?:[zZ]|([+-])${two}:${two})$`,
+);
+function isDate(s: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [year, month, day] = m.slice(1).map(Number);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
+}
+function isTime(s: string) {
+  const m = timePattern.exec(s);
+  if (!m) return false;
+  const [h, min, sec, zh, zm] = [m[1], m[2], m[3], m[5] ?? 0, m[6] ?? 0].map(Number);
+  if (h > 23 || min > 59 || sec > 60 || zh > 23 || zm > 59) return false;
+  const utc = h * 60 + min + (m[4] === "+" ? -1 : 1) * (zh * 60 + zm);
+  return sec < 60 || utc === 1439 || utc === -1;
+}
+function isEmail(s: string) {
+  const at = s.lastIndexOf("@"),
+    local = s.slice(0, at);
+  let domain = s.slice(at + 1);
+  if (at < 0 || Buffer.byteLength(s) > 254 || Buffer.byteLength(local) > 64) return false;
+  if (
+    !/^"[^"\\]*"$/.test(local) &&
+    (!/^[a-zA-Z0-9.!#$%&'*+\-/=?^_`{|}~]*$/.test(local) || /^\.|\.$|\.\./.test(local))
+  )
+    return false;
+  if (domain.startsWith("[") && domain.endsWith("]")) {
+    domain = domain.slice(1, -1);
+    return domain.startsWith("IPv6:") ? isPlainIPv6(domain.slice(5)) : isIPv4(domain);
+  }
+  domain = domain.replace(/\.$/, "");
+  return (
+    domain.length <= 253 &&
+    domain.split(".").every((l) => /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(l))
+  );
+}
+const isPlainIPv6 = (s: string) => !s.includes("%") && isIPv6(s);
+function isURI(s: string) {
+  const badEscape = /%(?![0-9a-fA-F]{2})/;
+  const m = /^[a-zA-Z][a-zA-Z0-9+.-]*:([^?#]*)(?:\?[^#]*)?(?:#([^]*))?$/.exec(s);
+  if (!m || /[\x00-\x1f\x7f]/.test(s.split("#", 1)[0]) || badEscape.test(m[2] ?? "")) return false;
+  let path = m[1];
+  if (!path.startsWith("/")) return true;
+  if (path.startsWith("//")) {
+    const [, authority, rest] = /^\/\/([^/]*)([^]*)$/.exec(path)!;
+    const at = authority.lastIndexOf("@"),
+      user = authority.slice(0, Math.max(at, 0)),
+      host = authority.slice(at + 1);
+    if (!/^[a-zA-Z0-9\-._:~!$&'()*+,;=%@]*$/.test(user) || badEscape.test(user)) return false;
+    const ip = /^\[([^[\]]*)\](?::\d*)?$/.exec(host);
+    if (ip) {
+      if (!isPlainIPv6(ip[1])) return false;
+    } else if (
+      !/^(?:[^\x00-\x7f]|[a-zA-Z0-9\-_.~!$&'()*+,;=<>"\]]|%[89a-fA-F][0-9a-fA-F])*(?::\d*)?$/.test(host)
+    )
+      return false;
+    path = rest;
+  }
+  return !badEscape.test(path);
+}
+const formats = {
+  uuid: /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/,
+  date: isDate,
+  time: isTime,
+  "date-time": (s: string) => /^[tT]$/.test(s.charAt(10)) && isDate(s.slice(0, 10)) && isTime(s.slice(11)),
+  email: isEmail,
+  uri: isURI,
+};
+
 function validator() {
-  return addFormats(new Ajv({ strict: false, ownProperties: true }));
+  return new Ajv({ strict: false, ownProperties: true, formats });
 }
 const contractValid = validator().compile<{ type: string; inputSchema: object }>(
   parse(readFileSync(join(__dirname, "../schema/contract-v1.json"))),
@@ -356,24 +441,19 @@ export function newDeliveryRequest(
     "content-digest": digest(body),
     "idempotency-key": key,
   };
-  function grant(name: string, access: Access, pattern: RegExp) {
-    check(
-      pattern.test(access.token) &&
-        Number.isSafeInteger(access.expires) &&
-        now() < access.expires &&
-        access.expires <= now() + 86400,
-    );
+  function grant(name: string, access: Access, prefix: "akd" | "akr") {
+    checkGrant(prefix, access.token, access.expires);
     headers["awaitok-" + name + "-token"] = access.token;
     headers["awaitok-" + name + "-expires"] = String(access.expires);
   }
-  if (opts.files) grant("files", opts.files, /^akd_[A-Za-z0-9_-]{43}$/);
+  if (opts.files) grant("files", opts.files, "akd");
   if (opts.execution_id) {
     check(/^ake_[A-Za-z0-9_-]{43}$/.test(opts.execution_id));
     headers["awaitok-execution-id"] = opts.execution_id;
   }
   if (opts.result) {
     check(opts.execution_id);
-    grant("result", opts.result, /^akr_[A-Za-z0-9_-]{43}$/);
+    grant("result", opts.result, "akr");
   }
   Object.assign(headers, signed(signer, { "@method": "POST", "@target-uri": url, ...headers }));
   return { method: "POST", url, headers, body: Buffer.from(body) };
@@ -527,29 +607,24 @@ export function verifyEnvelope(
       "idempotency-key": key,
     };
     const timestamp = (t.now ?? now)();
-    function grant(name: string, pattern: RegExp): [string, number] {
+    function grant(name: string, prefix: "akd" | "akr"): [string, number] {
       const token = "awaitok-" + name + "-token",
         expiry = "awaitok-" + name + "-expires";
       if (!(token in h || expiry in h)) return ["", 0];
       const exp = Number(h[expiry]);
-      check(
-        pattern.test(h[token]) &&
-          Number.isSafeInteger(exp) &&
-          String(exp) === h[expiry] &&
-          timestamp < exp &&
-          exp <= timestamp + 86400,
-      );
+      check(String(exp) === h[expiry]);
+      checkGrant(prefix, h[token], exp, timestamp);
       fields[token] = h[token];
       fields[expiry] = h[expiry];
       return [h[token], exp];
     }
-    const [files_token, files_expires] = grant("files", /^akd_[A-Za-z0-9_-]{43}$/);
+    const [files_token, files_expires] = grant("files", "akd");
     const execution_id = h["awaitok-execution-id"] ?? "";
     if ("awaitok-execution-id" in h) {
       check(/^ake_[A-Za-z0-9_-]{43}$/.test(execution_id));
       fields["awaitok-execution-id"] = execution_id;
     }
-    const [result_token, result_expires] = grant("result", /^akr_[A-Za-z0-9_-]{43}$/);
+    const [result_token, result_expires] = grant("result", "akr");
     check(!result_token || execution_id);
     verifyFields(t, fields, h);
     const e = parse(body);
@@ -669,19 +744,23 @@ function origin(url: string, suffix = "", local = false) {
 }
 
 // Enforce the declared length even when the source has no Content-Length.
+// Hold back the last chunk, so a source with a wrong size never completes.
 function exactSize(op: string, size: number, sha?: string) {
   let remaining = size;
+  let held: Buffer | undefined;
   const digest = sha === undefined ? undefined : createHash("sha256");
   return new Transform({
     transform(chunk: Buffer, _encoding, done) {
       remaining -= chunk.length;
       if (remaining < 0) return done(new ExecutorError(op));
       digest?.update(chunk);
-      done(null, chunk);
+      const ready = held;
+      held = chunk;
+      done(null, ready);
     },
     flush(done) {
       if (remaining !== 0 || (digest && digest.digest("hex") !== sha)) return done(new ExecutorError(op));
-      done();
+      done(null, held);
     },
   });
 }
@@ -776,11 +855,7 @@ export class ExecutorClient {
     );
     check(body.length <= 16384);
     if (signer === undefined) {
-      check(
-        /^akr_[A-Za-z0-9_-]{43}$/.test(d.result_token) &&
-          d.result_expires > now() &&
-          d.result_expires <= now() + 86400,
-      );
+      checkGrant("akr", d.result_token, d.result_expires);
       headers.authorization = "Bearer " + d.result_token;
       headers["awaitok-execution-id"] = d.execution_id;
     } else {
@@ -933,11 +1008,7 @@ export class ExecutorClient {
     origin(files, "", true);
     const f = e.files?.find((item) => item.id === fileID);
     if (!f || !(f.size > 0 && f.size <= maxBytes)) throw new ExecutorError("download");
-    check(
-      /^akd_[A-Za-z0-9_-]{43}$/.test(d.files_token) &&
-        d.files_expires > now() &&
-        d.files_expires <= now() + 86400,
-    );
+    checkGrant("akd", d.files_token, d.files_expires);
     const url = files + "/v1/actions/" + e.action_id + "/revisions/" + e.revision + "/files/" + fileID;
     const headers =
       signer === undefined

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import http.client
 import io
+import ipaddress
 import json
 import math
 import os
@@ -70,6 +71,112 @@ def _json(raw):
     )
 
 
+# Formats follow the validator that AwaitOK runs before approval, so an executor
+# never rejects an approved value. testdata/contracts/formats.json pins them.
+_FORMATS = FormatChecker(())
+_TWO = r"([0-9]{2}|\+[0-9]|-0)"
+
+
+def _format(name):
+    return _FORMATS.checks(name, raises=ValueError)
+
+
+@_format("uuid")
+def _is_uuid(s):
+    return not isinstance(s, str) or bool(re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", s))
+
+
+@_format("date")
+def _is_date(s):
+    if not isinstance(s, str):
+        return True
+    m = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", s)
+    if not m:
+        return False
+    year, month, day = map(int, m.groups())
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    days = (31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    return 1 <= month <= 12 and 1 <= day <= days[month - 1]
+
+
+@_format("time")
+def _is_time(s):
+    if not isinstance(s, str):
+        return True
+    m = re.fullmatch(rf"{_TWO}:{_TWO}:{_TWO}(?:\.[0-9]+)?(?:[zZ]|([+-]){_TWO}:{_TWO})", s)
+    if not m:
+        return False
+    h, minute, sec = (int(m[i]) for i in (1, 2, 3))
+    zh, zm = int(m[5] or 0), int(m[6] or 0)
+    if h > 23 or minute > 59 or sec > 60 or zh > 23 or zm > 59:
+        return False
+    utc = h * 60 + minute + (-1 if m[4] == "+" else 1) * (zh * 60 + zm)
+    return sec < 60 or utc % 1440 == 1439 and utc < 1440
+
+
+@_format("date-time")
+def _is_date_time(s):
+    return not isinstance(s, str) or s[10:11] in ("t", "T") and _is_date(s[:10]) and _is_time(s[11:])
+
+
+def _is_ipv6(s):
+    try:
+        return "%" not in s and bool(ipaddress.IPv6Address(s))
+    except ValueError:
+        return False
+
+
+@_format("email")
+def _is_email(s):
+    if not isinstance(s, str):
+        return True
+    local, at, domain = s.rpartition("@")
+    if not at or len(s.encode()) > 254 or len(local.encode()) > 64:
+        return False
+    if not re.fullmatch(r'"[^"\\]*"', local) and (
+        not re.fullmatch(r"[a-zA-Z0-9.!#$%&'*+\-/=?^_`{|}~]*", local)
+        or local.startswith(".")
+        or local.endswith(".")
+        or ".." in local
+    ):
+        return False
+    if domain.startswith("[") and domain.endswith("]"):
+        domain = domain[1:-1]
+        if domain.startswith("IPv6:"):
+            return _is_ipv6(domain[5:])
+        octet = r"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
+        return bool(re.fullmatch(rf"{octet}(?:\.{octet}){{3}}", domain))
+    domain = domain.removesuffix(".")
+    label = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+    return len(domain) <= 253 and bool(re.fullmatch(rf"{label}(?:\.{label})*", domain))
+
+
+@_format("uri")
+def _is_uri(s):
+    if not isinstance(s, str):
+        return True
+    rest, _, fragment = s.partition("#")
+    m = re.fullmatch(r"[a-zA-Z][a-zA-Z0-9+.-]*:([^?]*)(?:\?.*)?", rest, re.DOTALL)
+    bad_escape = re.compile(r"%(?![0-9a-fA-F]{2})")
+    if not m or re.search(r"[\x00-\x1f\x7f]", rest) or bad_escape.search(fragment):
+        return False
+    path = m[1]
+    if not path.startswith("/"):
+        return True
+    if path.startswith("//"):
+        authority, slash, path = path[2:].partition("/")
+        user, at, host = authority.rpartition("@")
+        if at and (not re.fullmatch(r"[a-zA-Z0-9\-._:~!$&'()*+,;=%@]*", user) or bad_escape.search(user)):
+            return False
+        ip = re.fullmatch(r"\[([^\[\]]*)\](?::[0-9]*)?", host)
+        if ip:
+            if not _is_ipv6(ip[1]):
+                return False
+        elif not re.fullmatch(r"(?:[^\x00-\x7f]|[a-zA-Z0-9\-_.~!$&'()*+,;=<>\"\]]|%[89a-fA-F][0-9a-fA-F])*(?::[0-9]*)?", host):
+            return False
+    return not bad_escape.search(path)
+
+
 def _b64(data):
     return base64.b64encode(data).decode("ascii")
 
@@ -111,6 +218,8 @@ def valid_outcome(value):
 
 
 def result_message(message):
+    # A lone surrogate, as in an undecodable filename, must not cost the result.
+    message = message.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
     note = "".join(c for c in message if c in "\n\t" or unicodedata.category(c) != "Cc").strip()
     return note[: MAX_RESULT_MESSAGE - 1] + "…" if len(note) > MAX_RESULT_MESSAGE else note
 
@@ -256,6 +365,8 @@ def _chunks(source, size):
         data = source.read(min(size, 65536))
         _check(isinstance(data, bytes) and 0 < len(data) <= min(size, 65536))
         size -= len(data)
+        # Hold back the last bytes, so a source with a wrong size never completes.
+        _check(size or not source.read(1))
         yield data
 
 
@@ -333,7 +444,7 @@ def verify(trust, method, url, headers, body, *, binary=None):
     spec = _json(contract)
     _CONTRACT.validate(spec)
     _check(e["type"] == spec["type"])
-    Draft202012Validator(spec["inputSchema"], registry=Registry(), format_checker=FormatChecker()).validate(
+    Draft202012Validator(spec["inputSchema"], registry=Registry(), format_checker=_FORMATS).validate(
         e["payload"]
     )
     return delivery
