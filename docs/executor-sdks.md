@@ -112,8 +112,9 @@ must reflect the actual received host, request path and query on a trusted
 listener. Preserve duplicate headers, the original method and the original
 body bytes. Reject oversized requests before buffering them.
 
-Pass a second argument to explain a failure to reviewers, for example
-`client.report("hard_fail", "Card declined")`. See
+Pass a second argument to explain a result to reviewers, for example
+`client.report("hard_fail", "Card declined")`. The methods that report outputs
+also accept a message as the last argument. See
 [result messages](webhook.md#explain-a-result).
 
 Set `account` to the empty string for a binding with no external ID. Inbound
@@ -129,7 +130,8 @@ requests for applications with their own HTTP clients.
 ## Report results and transfer files
 
 Pin the HTTPS result URL, Files origin and key paths in executor configuration.
-Use the exact origin without a trailing slash.
+Use the exact origin without a trailing slash. The Files origin may also be
+`http://127.0.0.1:PORT` or `http://[::1]:PORT` in a shared network namespace.
 Never take these settings from the webhook. Omit `signer` for bearer mode.
 For signed callbacks or signed downloads, pass a local `signer` object such as
 `{"profile":"ed25519","ed25519_key_id":"worker","ed25519_key_file":"/run/keys/worker"}`.

@@ -189,7 +189,7 @@ async function check() {
   );
   await assert.rejects(client.report("succeeded"), (e) => e.status === 307);
   assert.equal(id, file.id);
-  await client.reportOutput({ pdf: id });
+  await client.reportOutput({ pdf: id }, "issued");
   await client.report("hard_fail", "declined");
   await assert.rejects(client.report("soft_fail"), (e) => e instanceof ExecutorError && e.status === 409);
 }

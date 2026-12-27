@@ -181,7 +181,7 @@ with TemporaryDirectory() as tmp:
         == file["id"]
     )
     assert untouched.tell() == 0
-client.report_output({"pdf": file["id"]})
+client.report_output({"pdf": file["id"]}, "issued")
 client.report("hard_fail", "declined")
 for outcome, code in (("soft_fail", 409), ("succeeded", 307)):
     try:

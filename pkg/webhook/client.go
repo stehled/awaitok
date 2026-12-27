@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -85,9 +86,14 @@ func (c ExecutorClient) Report(ctx context.Context, e Envelope, outcome string, 
 	return res.Body.Close()
 }
 
-// ReportOutput reports success with the contract's output object.
-func (c ExecutorClient) ReportOutput(ctx context.Context, e Envelope, output any) error {
-	res, err := c.result(ctx, e, map[string]any{"outcome": "succeeded", "output": output}, "result", http.StatusOK, http.StatusCreated)
+// ReportOutput reports success with the contract's output object. The optional
+// message is shown in History.
+func (c ExecutorClient) ReportOutput(ctx context.Context, e Envelope, output any, message ...string) error {
+	body := map[string]any{"outcome": "succeeded", "output": output}
+	if note := ResultMessage(strings.Join(message, "\n")); note != "" {
+		body["message"] = note
+	}
+	res, err := c.result(ctx, e, body, "result", http.StatusOK, http.StatusCreated)
 	if err != nil {
 		return err
 	}
@@ -132,7 +138,7 @@ var uploadGrant = regexp.MustCompile("^aku_[A-Za-z0-9_-]{43}$")
 // UploadOutput reserves a generated file, streams its bytes and returns the
 // UUID for ReportOutput. A ready reservation reuses its original bytes.
 func (c ExecutorClient) UploadOutput(ctx context.Context, e Envelope, file OutputUpload, src io.Reader) (string, error) {
-	if !httpsTarget(c.FilesOrigin, "") || file.Size <= 0 || src == nil {
+	if !filesOrigin(c.FilesOrigin) || file.Size <= 0 || src == nil {
 		return "", invalid
 	}
 	res, err := c.result(ctx, e, map[string]any{"upload": file}, "reservation", http.StatusCreated)
