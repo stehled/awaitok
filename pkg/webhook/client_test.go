@@ -2,6 +2,8 @@ package webhook_test
 
 import (
 	"awaitok/pkg/webhook"
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,6 +25,7 @@ func TestExecutorClient(t *testing.T) {
 			signer.Profile, verifier.Profile, verifier.Now = mode, mode, nil
 			const id = "6f0b976d-b00e-40be-b88f-63bc2dfa0029"
 			const path = "/v1/uploads/" + id + "/content"
+			content := strings.Repeat("PDF!", 65537)
 			token := "aku_" + strings.Repeat("x", 43)
 			e := webhook.Envelope{ActionID: "5562f85c-1d3c-4c36-801b-fd3e2f6d0488", Revision: 2, ConnectionID: "billing", ConfigSHA256: strings.Repeat("a", 64), ExecutionID: "ake_" + strings.Repeat("a", 43)}
 			if mode == "bearer" {
@@ -49,7 +53,7 @@ func TestExecutorClient(t *testing.T) {
 				}
 				if r.Method == "PUT" && r.URL.Path == path {
 					data, err := io.ReadAll(r.Body)
-					if err != nil || string(data) != "PDF!" || r.ContentLength != 4 || r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("Content-Type") != "application/pdf" || r.Header.Get("If-None-Match") != "*" {
+					if err != nil || string(data) != content || r.ContentLength != int64(len(content)) || r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("Content-Type") != "application/pdf" || r.Header.Get("If-None-Match") != "*" {
 						t.Error("wrong upload")
 					}
 					uploads.Add(1)
@@ -120,13 +124,14 @@ func TestExecutorClient(t *testing.T) {
 			if mode != "bearer" {
 				c.Signer = &signer
 			}
-			file := webhook.OutputUpload{Path: "/pdf", Filename: "file.pdf", ContentType: "application/pdf", Size: 4}
+			file := webhook.OutputUpload{Path: "/pdf", Filename: "file.pdf", ContentType: "application/pdf", Size: int64(len(content))}
 			for i := 0; i < 2; i++ {
-				got, err := c.UploadOutput(t.Context(), e, file, strings.NewReader("PDF!"))
+				got, err := c.UploadOutput(t.Context(), e, file, strings.NewReader(content))
 				if err != nil || got != id {
 					t.Fatal(got, err)
 				}
 			}
+			checkTransfers(t, c, e, id, content, &uploads)
 			if err := c.ReportOutput(t.Context(), e, map[string]string{"pdf": id}); err != nil {
 				t.Fatal(err)
 			}
@@ -147,6 +152,50 @@ func TestExecutorClient(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// checkTransfers covers the file and in-memory helpers with one real upload each.
+func checkTransfers(t *testing.T, c webhook.ExecutorClient, e webhook.Envelope, id, content string, uploads *atomic.Int32) {
+	t.Helper()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "file.pdf")
+	if err := os.WriteFile(source, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	uploads.Store(0)
+	if got, err := c.UploadFile(t.Context(), e, "/pdf", source, "application/pdf"); err != nil || got != id || uploads.Load() != 1 {
+		t.Fatal("upload file", got, err)
+	}
+	uploads.Store(0)
+	if got, err := c.UploadBytes(t.Context(), e, "/pdf", "file.pdf", "application/pdf", []byte(content)); err != nil || got != id || uploads.Load() != 1 {
+		t.Fatal("upload bytes", got, err)
+	}
+	if _, err := c.UploadFile(t.Context(), e, "/pdf", dir, "application/pdf"); err == nil {
+		t.Fatal("uploaded a directory")
+	}
+	want := []byte{0, 10, 255}
+	e.Access = webhook.FileAccess{Token: "akd_" + strings.Repeat("a", 43), Expires: time.Now().Unix() + 300}
+	e.Files = []webhook.File{{ID: id, Filename: "input.pdf", ContentType: "application/pdf", Size: 3, SHA256: fmt.Sprintf("%x", sha256.Sum256(want))}}
+	if got, err := c.DownloadBytes(t.Context(), e, id, 3); err != nil || !bytes.Equal(got, want) {
+		t.Fatal("download bytes", got, err)
+	}
+	if _, err := c.DownloadBytes(t.Context(), e, id, 2); err == nil {
+		t.Fatal("ignored the download limit")
+	}
+	target := filepath.Join(dir, "input.pdf")
+	if err := c.DownloadFile(t.Context(), e, id, target); err != nil {
+		t.Fatal(err)
+	}
+	e.Files[0].SHA256 = strings.Repeat("0", 64)
+	if err := c.DownloadFile(t.Context(), e, id, target); err == nil {
+		t.Fatal("published a corrupt file")
+	}
+	if got, err := os.ReadFile(target); err != nil || !bytes.Equal(got, want) {
+		t.Fatal("replaced the existing file", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+		t.Fatal("left staging files", entries, err)
 	}
 }
 

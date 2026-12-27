@@ -3,18 +3,21 @@
 import base64
 import hashlib
 import http.client
+import io
 import json
 import math
+import os
 import re
 import secrets
 import time
 import unicodedata
+from functools import partial, wraps
 from pathlib import Path
-from urllib.parse import urlsplit
+from tempfile import TemporaryDirectory
+from urllib.parse import unquote_to_bytes, urlsplit
 
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa
-from jsonschema import Draft202012Validator, FormatChecker, ValidationError
+from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry
 
 _ALGS = {"ed25519": ("ed25519",), "ml-dsa-44": ("ml-dsa-44",), "hybrid": ("ml-dsa-44", "ed25519")}
@@ -28,6 +31,24 @@ _CONTRACT = Draft202012Validator(
 def _check(ok):
     if not ok:
         raise ValueError("invalid AwaitOK data")
+
+
+def _rejects(check):
+    """Fail closed with one exception type and no detail about the delivery."""
+
+    @wraps(check)
+    def wrapped(*args, **kwargs):
+        try:
+            return check(*args, **kwargs)
+        except Exception:
+            raise ValueError("delivery rejected") from None
+
+    return wrapped
+
+
+def encode_file(path):
+    """Read a public key or contract as the standard Base64 used in trust settings."""
+    return _b64(Path(path).read_bytes())
 
 
 def _json(raw):
@@ -71,21 +92,181 @@ def _base(fields, params):
     return "\n".join(f'"{k}": {v}' for k, v in {**fields, "@signature-params": params}.items()).encode()
 
 
-def _token(token, prefix, expires):
+def _token(token, prefix, expires, clock=time.time):
+    now = int(clock())
     _check(
         re.fullmatch(prefix + r"[A-Za-z0-9_-]{43}", token)
         and type(expires) is int
-        and int(time.time()) < expires <= int(time.time()) + 86400
+        and now < expires <= now + 86400
     )
 
 
-def _verify_fields(trust, fields, headers):
+MAX_ENVELOPE_BYTES = 1 << 20
+MAX_RESULT_MESSAGE = 1000
+ED25519, ML_DSA_44, HYBRID = "ed25519", "ml-dsa-44", "hybrid"
+
+
+def valid_outcome(value):
+    return value in ("succeeded", "failed", "soft_fail", "hard_fail")
+
+
+def result_message(message):
+    note = "".join(c for c in message if c in "\n\t" or unicodedata.category(c) != "Cc").strip()
+    return note[: MAX_RESULT_MESSAGE - 1] + "…" if len(note) > MAX_RESULT_MESSAGE else note
+
+
+_KEY_HEADER = re.compile(r"x-(?:[a-z0-9-]+-)?api-key", re.ASCII | re.IGNORECASE)
+
+
+def safe_key_header(name):
+    return bool(_KEY_HEADER.fullmatch(name)) and not name.lower().startswith("x-forwarded-")
+
+
+class CredentialCheck:
+    """Pin only the expected header and its digest."""
+
+    def __init__(self, mode, name, value):
+        self.mode, self.header = mode, name.lower()
+        self._digest = hashlib.sha256(value.encode()).digest()
+
+    def matches(self, headers):
+        actual = [
+            (k.lower(), v)
+            for k, v in headers
+            if k.lower() == "authorization" or _KEY_HEADER.fullmatch(k)
+        ]
+        if not self.header:
+            return not actual
+        return (
+            len(actual) == 1
+            and actual[0][0] == self.header
+            and secrets.compare_digest(self._digest, hashlib.sha256(actual[0][1].encode()).digest())
+        )
+
+
+class Credential:
+    def __init__(self, mode="signature", *, header="", secret_file=""):
+        self.mode, self.header, self.secret_file = mode, header, secret_file
+
+    def _read(self):
+        if self.mode == "signature":
+            _check(not self.header and not self.secret_file)
+            return "", ""
+        bearer = self.mode == "bearer" and not self.header
+        _check(bearer or self.mode == "api_key" and safe_key_header(self.header))
+        path = Path(self.secret_file)
+        _check(path.is_absolute())
+        with path.open("rb") as source:
+            raw = source.read(4099)
+        raw = raw[:-2] if raw.endswith(b"\r\n") else raw.removesuffix(b"\n")
+        _check(re.fullmatch(rb"[!-~]{1,4096}", raw))
+        value = raw.decode("ascii")
+        return ("Authorization", "Bearer " + value) if bearer else (self.header, value)
+
+    def validate(self):
+        self._read()
+
+    def pin(self):
+        return CredentialCheck(self.mode, *self._read())
+
+    def apply(self, headers):
+        """Return new header pairs and refuse pre-existing credentials."""
+        pairs = list(headers)
+        _check(CredentialCheck("signature", "", "").matches(pairs))
+        name, value = self._read()
+        if name:
+            pairs.append((name, value))
+        return pairs
+
+
+def _fields_for_download(method, url, headers):
+    target = urlsplit(url)
+    _check(
+        method in ("GET", "HEAD")
+        and target.hostname
+        and target.username is None
+        and target.scheme in ("https", "http")
+        and "?" not in url
+        and "#" not in url
+    )
+    auth = headers["authorization"]
+    _check(re.fullmatch(r"Bearer akd_[a-zA-Z0-9_-]{43}", auth))
+    fields = {"@method": method, "@target-uri": url, "authorization": auth}
+    if "range" in headers:
+        value = headers["range"]
+        _check(value and value.strip() == value and "\n" not in value and "\r" not in value)
+        fields["range"] = value
+    return fields
+
+
+def sign_download(signer, url, token, *, method="GET", byte_range=None):
+    headers = {"authorization": "Bearer " + token}
+    if byte_range is not None:
+        headers["range"] = byte_range
+    headers.update(_sign(signer, _fields_for_download(method, url, headers)))
+    return headers
+
+
+@_rejects
+def verify_download(trust, method, url, headers):
+    """Return nonce and expiry. Enforce grant validity and nonce uniqueness separately."""
+    _check(url == trust["target"])
+    h = {}
+    for k, v in headers:
+        k = k.lower()
+        if k in ("authorization", "range", "signature", "signature-input"):
+            _check(k not in h)
+            h[k] = v
+    return _verify_fields(trust, _fields_for_download(method, url, h), h, download=True)
+
+
+def validate_signer(signer):
+    for _ in _signing_keys(signer):
+        pass
+
+
+def new_delivery_request(signer, url, key, body, *, files=None, execution_id="", result=None):
+    """Build any signed delivery, from a plain POST to a delivery with both grants."""
+    _check(isinstance(body, bytes) and key and not re.search(r"[\r\n]", key + url))
+    headers = {
+        "content-type": "application/json",
+        "content-digest": _digest(body),
+        "idempotency-key": key,
+    }
+    if files is not None:
+        _token(files["token"], "akd_", files["expires"])
+        headers.update(
+            {"awaitok-files-token": files["token"], "awaitok-files-expires": str(files["expires"])}
+        )
+    if execution_id:
+        _check(re.fullmatch(r"ake_[A-Za-z0-9_-]{43}", execution_id))
+        headers["awaitok-execution-id"] = execution_id
+    if result is not None:
+        _check(execution_id)
+        _token(result["token"], "akr_", result["expires"])
+        headers.update(
+            {"awaitok-result-token": result["token"], "awaitok-result-expires": str(result["expires"])}
+        )
+    headers.update(_sign(signer, {"@method": "POST", "@target-uri": url, **headers}))
+    return {"method": "POST", "url": url, "headers": headers, "body": body}
+
+
+def _chunks(source, size):
+    while size:
+        data = source.read(min(size, 65536))
+        _check(isinstance(data, bytes) and 0 < len(data) <= min(size, 65536))
+        size -= len(data)
+        yield data
+
+
+def _verify_fields(trust, fields, headers, download=False):
+    proof = None
     inputs = headers["signature-input"].split(", ")
     sigs = headers["signature"].split(", ")
     algs = _ALGS[trust["profile"]]
     _check(len(inputs) == len(sigs) == len(algs))
     previous = None
-    now = int(time.time())
+    now = int(trust.get("now", time.time)())
     for i, alg in enumerate(algs):
         label = f"sig{i + 1}="
         _check(inputs[i].startswith(label) and sigs[i].startswith(label + ":") and sigs[i].endswith(":"))
@@ -98,9 +279,21 @@ def _verify_fields(trust, fields, headers):
             + alg
             + '"'
         )
+        if download:
+            pattern += r';nonce="([A-Za-z0-9_-]{32})"'
         match = re.fullmatch(pattern, params)
         _check(match)
-        created, expires, kid = match.groups()
+        created, expires, kid = match.groups()[:3]
+        if download:
+            current = (match.group(4), int(expires))
+            _check(proof is None or proof == current)
+            proof = current
+        if trust.get("key_windows") is not None:
+            window = trust["key_windows"][kid]
+            _check(
+                int(created) >= window.get("not_before", 0)
+                and (not window.get("not_after") or now < window["not_after"])
+            )
         _check(int(created) <= now < int(expires) == int(created) + 60 and kid != previous)
         previous = kid
         if alg == "ed25519":
@@ -109,25 +302,70 @@ def _verify_fields(trust, fields, headers):
             key = mldsa.MLDSA44PublicKey.from_public_bytes(_decode(trust["mldsa"][kid]))
         key.verify(_decode(sigs[i][len(label) + 1 : -1]), _base(fields, params))
 
+    return proof
 
+
+@_rejects
 def verify(trust, method, url, headers, body, *, binary=None):
     """Verify raw body and header pairs. The legacy binary option is ignored."""
-    try:
-        return _verify(trust, method, url, headers, body)
-    except (
-        ValueError,
-        KeyError,
-        TypeError,
-        AttributeError,
-        RecursionError,
-        InvalidSignature,
-        ValidationError,
-    ):
-        raise ValueError("delivery rejected") from None
+    pairs = list(headers)
+    delivery = verify_envelope(trust, method, url, pairs, body)
+    e = delivery["envelope"]
+    credential = trust.get("credential", Credential().pin())
+    _check(
+        credential.matches(pairs)
+        and e["auth_mode"] == credential.mode
+        and e.get("auth_header", "").lower() == (credential.header if credential.mode == "api_key" else "")
+    )
+    _check(
+        (bool(delivery["execution_id"]), bool(delivery["result_token"]))
+        == {"none": (False, False), "signature": (True, False), "bearer": (True, True)}[trust["results"]]
+    )
+    _check(not delivery["files_token"] or trust.get("files") is True)
+    _check(
+        e["signature_profile"] == trust["profile"]
+        and trust["connection"]
+        and e["connection_id"] == trust["connection"]
+        and e.get("external_account_id", "") == trust.get("account", "")
+    )
+    contract = _decode(trust["contract"])
+    _check(e["contract_sha256"] == hashlib.sha256(contract).hexdigest())
+    spec = _json(contract)
+    _CONTRACT.validate(spec)
+    _check(e["type"] == spec["type"])
+    Draft202012Validator(spec["inputSchema"], registry=Registry(), format_checker=FormatChecker()).validate(
+        e["payload"]
+    )
+    return delivery
 
 
-def _verify(t, method, url, headers, body):
-    _check(method == "POST" and url and url == t["target"] and len(body) <= 1048576)
+@_rejects
+def verify_request(trust, environ):
+    """Verify a WSGI request, including Flask and Django environments.
+
+    Read the body here first: the original bytes must still be unread. The
+    received host, path and query must match the pinned target.
+    """
+    target = urlsplit(trust["target"])
+    path = (environ.get("SCRIPT_NAME", "") + environ.get("PATH_INFO", "")) or "/"
+    _check(
+        environ["HTTP_HOST"] == target.netloc
+        and path.encode("latin-1") == unquote_to_bytes(target.path or "/")
+        and environ.get("QUERY_STRING", "") == target.query
+        and (environ["wsgi.url_scheme"] != "https" or target.scheme == "https")
+    )
+    size = int(environ["CONTENT_LENGTH"])
+    _check(0 < size <= MAX_ENVELOPE_BYTES)
+    headers = [(k[5:].replace("_", "-"), v) for k, v in environ.items() if k.startswith("HTTP_")]
+    headers.append(("Content-Type", environ["CONTENT_TYPE"]))
+    body = environ["wsgi.input"].read(size)
+    return verify(trust, environ["REQUEST_METHOD"], trust["target"], headers, body)
+
+
+@_rejects
+def verify_envelope(t, method, url, headers, body):
+    """Verify wire signatures only. Use verify for executor authorization."""
+    _check(method == "POST" and url and url == t["target"] and len(body) <= MAX_ENVELOPE_BYTES)
     h = {}
     for name, value in headers:
         name = name.lower()
@@ -156,7 +394,7 @@ def _verify(t, method, url, headers, body):
             return "", 0
         expires = int(h[expiry])
         _check(str(expires) == h[expiry])
-        _token(h[token], prefix, expires)
+        _token(h[token], prefix, expires, t.get("now", time.time))
         fields[token], fields[expiry] = h[token], h[expiry]
         return h[token], expires
 
@@ -166,33 +404,19 @@ def _verify(t, method, url, headers, body):
         _check(re.fullmatch(r"ake_[A-Za-z0-9_-]{43}", execution))
         fields["awaitok-execution-id"] = execution
     result, result_exp = grant("result", "akr_")
-    _check(
-        (bool(execution), bool(result))
-        == {"none": (False, False), "signature": (True, False), "bearer": (True, True)}[t["results"]]
-    )
+    _check(not result or execution)
     _verify_fields(t, fields, h)
     e = _json(body)
-    contract = _decode(t["contract"])
     _check(
         e["destination"] == url
         and re.fullmatch(_UUID, e["action_id"])
         and type(e["revision"]) is int
         and 0 < e["revision"] <= 2**63 - 1
         and key == f"{e['action_id']}.{e['revision']}"
-        and e["signature_profile"] == t["profile"]
-        and e["auth_mode"] == "signature"
-        and t["connection"]
-        and e["connection_id"] == t["connection"]
-        and e.get("external_account_id", "") == t.get("account", "")
         and ("external_account_id" not in e or e["external_account_id"].strip())
-        and e["contract_sha256"] == hashlib.sha256(contract).hexdigest()
     )
     manifest = e.get("files", [])
-    _check(
-        isinstance(manifest, list)
-        and bool(manifest) == bool(files)
-        and (not files or t.get("files") is True)
-    )
+    _check(isinstance(manifest, list) and bool(manifest) == bool(files))
     seen = set()
     for f in manifest:
         _check(
@@ -209,12 +433,6 @@ def _verify(t, method, url, headers, body):
         seen.add(f["id"])
     paths = e.get("requested_outputs", [])
     _check(isinstance(paths, list) and all(isinstance(p, str) for p in paths))
-    spec = _json(contract)
-    _CONTRACT.validate(spec)
-    _check(e["type"] == spec["type"])
-    Draft202012Validator(
-        spec["inputSchema"], registry=Registry(), format_checker=FormatChecker()
-    ).validate(e["payload"])
     return {
         "envelope": e,
         "key": key,
@@ -227,14 +445,16 @@ def _verify(t, method, url, headers, body):
     }
 
 
-def _sign(config, fields):
-    now = int(time.time())
-    extra = f';nonce="{secrets.token_urlsafe(24)}"' if fields["@method"] == "GET" else ""
-    inputs, signatures, ids, seeds = [], [], set(), set()
-    for i, alg in enumerate(_ALGS[config["profile"]], 1):
+def _signing_keys(config):
+    ids, seeds = set(), set()
+    for alg in _ALGS[config["profile"]]:
         prefix = alg.replace("-", "_")
         kid = config[prefix + "_key_id"]
-        raw = Path(config[prefix + "_key_file"]).read_bytes()
+        key_bytes = config.get(prefix + "_key")
+        key_file = config.get(prefix + "_key_file")
+        _check((key_bytes is None) != (key_file is None))
+        raw = Path(key_file).read_bytes() if key_file is not None else key_bytes
+        _check(isinstance(raw, bytes))
         _check(re.fullmatch(_ID, kid) and kid not in ids and raw[:32] not in seeds)
         ids.add(kid)
         seeds.add(raw[:32])
@@ -243,6 +463,14 @@ def _sign(config, fields):
             _check(key.public_key().public_bytes_raw() == raw[32:])
         else:
             key = mldsa.MLDSA44PrivateKey.from_seed_bytes(raw)
+        yield alg, kid, key
+
+
+def _sign(config, fields):
+    now = int(time.time())
+    extra = f';nonce="{secrets.token_urlsafe(24)}"' if fields["@method"] in ("GET", "HEAD") else ""
+    inputs, signatures = [], []
+    for i, (alg, kid, key) in enumerate(_signing_keys(config), 1):
         params = f'{_covered(fields)};created={now};expires={now + 60};keyid="{kid}";alg="{alg}"{extra}'
         inputs.append(f"sig{i}={params}")
         signatures.append(f"sig{i}=:{_b64(key.sign(_base(fields, params)))}:")
@@ -257,7 +485,7 @@ def bearer_result(delivery, url, outcome, message=""):
     target = urlsplit(url)
     connection = delivery["envelope"]["connection_id"]
     if (
-        outcome not in ("succeeded", "hard_fail", "soft_fail")
+        not valid_outcome(outcome)
         or not delivery["result_token"]
         or not delivery["execution_id"]
         or time.time() >= delivery["result_expires"]
@@ -267,8 +495,8 @@ def bearer_result(delivery, url, outcome, message=""):
     ):
         raise ValueError("invalid result")
     result = {"outcome": outcome}
-    if message:
-        result["message"] = message[:1000]
+    if note := result_message(message):
+        result["message"] = note
     return {
         "url": url,
         "headers": {
@@ -290,15 +518,33 @@ class ExecutorError(Exception):
         super().__init__(f"{operation} failed" + (f" (HTTP {status})" if status else ""))
 
 
-def _request(operation, method, url, headers, body, codes, limit=0):
-    target = urlsplit(url)
+def _connect(target, timeout):
     connection = http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection
-    conn = connection(target.hostname, target.port, timeout=15 if method == "POST" else 300)
+    return connection(target.hostname, target.port, timeout=timeout)
+
+
+def _request(
+    transport, operation, method, url, headers, body, codes, limit=0, destination=None, expected=None
+):
+    target = urlsplit(url)
+    conn = transport(target, 15 if method == "POST" else 300)
     try:
         conn.request(method, target.path, body, headers)
         res = conn.getresponse()
         if res.status not in codes:
             raise ExecutorError(operation, res.status)
+        if destination is not None:
+            digest = hashlib.sha256()
+            remaining = limit
+            while remaining:
+                chunk = res.read(min(remaining, 65536))
+                if not chunk or destination.write(chunk) != len(chunk):
+                    raise ExecutorError(operation)
+                remaining -= len(chunk)
+                digest.update(chunk)
+            if res.read(1) or digest.hexdigest() != expected:
+                raise ExecutorError(operation)
+            return
         if not limit:
             return b""
         data = res.read(limit + 1)
@@ -330,7 +576,8 @@ def _origin(url, suffix="", local=False):
 class ExecutorClient:
     """Bind one verified delivery to independent local settings."""
 
-    def __init__(self, delivery, *, result_url="", files_origin="", signer=None):
+    def __init__(self, delivery, *, result_url="", files_origin="", signer=None, transport=_connect):
+        self._send = partial(_request, transport)
         self._delivery, self._result, self._files, self._signer = (
             delivery,
             result_url,
@@ -341,7 +588,7 @@ class ExecutorClient:
     def output_requested(self, path):
         return path in self._delivery["envelope"].get("requested_outputs", [])
 
-    def _post(self, payload, reserve=False):
+    def _prepare(self, payload):
         d, url = self._delivery, self._result
         e = d["envelope"]
         _origin(url, "/v1/results/" + e["connection_id"])
@@ -362,46 +609,54 @@ class ExecutorClient:
             headers["authorization"] = "Bearer " + d["result_token"]
             headers["awaitok-execution-id"] = d["execution_id"]
         else:
-            headers.update(
-                {
-                    "content-digest": _digest(body),
-                    "idempotency-key": d["key"],
-                    "awaitok-execution-id": d["execution_id"],
-                }
+            return new_delivery_request(
+                self._signer, url, d["key"], body, execution_id=d["execution_id"]
             )
-            headers.update(_sign(self._signer, {"@method": "POST", "@target-uri": url, **headers}))
-        if reserve:
-            return _json(_request("reservation", "POST", url, headers, body, (201,), 16384))
-        _request("result", "POST", url, headers, body, (200, 201))
+        return {"method": "POST", "url": url, "body": body, "headers": headers}
+
+    def new_result_request(self, outcome, message=""):
+        _check(valid_outcome(outcome))
+        note = result_message(message)
+        return self._prepare({"outcome": outcome, "message": note} if note else {"outcome": outcome})
+
+    def new_output_request(self, output):
+        _check(isinstance(output, dict))
+        return self._prepare({"outcome": "succeeded", "output": output})
+
+    def new_upload_request(self, path, filename, content_type, size):
+        _check(type(size) is int and size > 0)
+        return self._prepare(
+            {"upload": {"path": path, "filename": filename, "content_type": content_type, "size": size}}
+        )
 
     def report(self, outcome, message=""):
-        _check(outcome in ("succeeded", "soft_fail", "hard_fail"))
-        note = "".join(c for c in message if c in "\n\t" or unicodedata.category(c) != "Cc").strip()
-        self._post(
-            dict(
-                outcome=outcome,
-                **({"message": note[:999] + "…" if len(note) > 1000 else note} if note else {}),
-            )
-        )
+        self._send("result", codes=(200, 201), **self.new_result_request(outcome, message))
 
     def report_output(self, output):
-        _check(isinstance(output, dict))
-        self._post({"outcome": "succeeded", "output": output})
+        self._send("result", codes=(200, 201), **self.new_output_request(output))
 
-    def upload_output(self, path, filename, content_type, data):
+    def upload_file(self, path, source, content_type, *, filename=None):
+        """Upload a local file without buffering it. Only use trusted local paths."""
+        source = Path(source)
+        with source.open("rb") as stream:
+            return self.upload_output(
+                path,
+                filename or source.name,
+                content_type,
+                stream,
+                size=os.fstat(stream.fileno()).st_size,
+            )
+
+    def upload_output(self, path, filename, content_type, data, *, size=None):
         _origin(self._files)
-        _check(isinstance(data, bytes) and data)
-        reply = self._post(
-            {
-                "upload": {
-                    "path": path,
-                    "filename": filename,
-                    "content_type": content_type,
-                    "size": len(data),
-                }
-            },
-            reserve=True,
-        )
+        if isinstance(data, bytes):
+            _check(size is None or size == len(data))
+            size = len(data)
+        else:
+            _check(callable(getattr(data, "read", None)))
+            data = _chunks(data, size)
+        request = self.new_upload_request(path, filename, content_type, size)
+        reply = _json(self._send("reservation", codes=(201,), limit=16384, **request))
         file_id = reply["file_id"]
         _check(re.fullmatch(_UUID, file_id))
         if reply["status"] == "ready":
@@ -415,7 +670,7 @@ class ExecutorClient:
             and grant["expires_at"] > time.time()
             and re.fullmatch(r"aku_[A-Za-z0-9_-]{43}", grant["token"])
         )
-        _request(
+        self._send(
             "upload",
             "PUT",
             url,
@@ -423,6 +678,7 @@ class ExecutorClient:
                 "Authorization": "Bearer " + grant["token"],
                 "Content-Type": content_type,
                 "If-None-Match": "*",
+                "Content-Length": str(size),
             },
             data,
             (201,),
@@ -430,6 +686,23 @@ class ExecutorClient:
         return file_id
 
     def download(self, file_id, *, max_bytes=64 << 20):
+        destination = io.BytesIO()
+        self.download_to(file_id, destination, max_bytes=max_bytes)
+        return destination.getvalue()
+
+    def download_file(self, file_id, target, *, max_bytes=1 << 40):
+        """Atomically replace a trusted local path only after verification."""
+        target = Path(target)
+        with TemporaryDirectory(dir=target.parent) as tmp:
+            staging = Path(tmp) / "content"
+            with staging.open("xb") as stream:
+                staging.chmod(0o600)
+                self.download_to(file_id, stream, max_bytes=max_bytes)
+            os.replace(staging, target)
+
+    def download_to(self, file_id, destination, *, max_bytes=1 << 40):
+        """Use staging storage. Discard all written bytes if this raises."""
+
         _origin(self._files, local=True)
         d = self._delivery
         e = d["envelope"]
@@ -440,8 +713,5 @@ class ExecutorClient:
         url = f"{self._files}/v1/actions/{e['action_id']}/revisions/{e['revision']}/files/{file_id}"
         headers = {"authorization": "Bearer " + d["files_token"]}
         if self._signer is not None:
-            headers.update(_sign(self._signer, {"@method": "GET", "@target-uri": url, **headers}))
-        data = _request("download", "GET", url, headers, None, (200,), f["size"])
-        if len(data) != f["size"] or hashlib.sha256(data).hexdigest() != f["sha256"]:
-            raise ExecutorError("download")
-        return data
+            headers = sign_download(self._signer, url, d["files_token"])
+        self._send("download", "GET", url, headers, None, (200,), f["size"], destination, f["sha256"])

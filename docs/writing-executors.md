@@ -4,7 +4,7 @@ For a runnable example, [start the local receiver](publishing-webhooks.md#run-a-
 
 Start with the [v1 protocol](webhook.md) and [local note receiver](../examples/local/executor/executor.go). Keep each trusted deployment's keys and account bindings together. Pin the profile and URI in receiver configuration. Add replacement public keys before switching signers and retain old keys until outstanding signatures expire.
 
-See also the [Python and TypeScript SDKs](executor-sdks.md) for signature-only delivery.
+The [Python and TypeScript SDKs](executor-sdks.md) offer the same operations.
 
 ## Returning data to AwaitOK
 
@@ -30,10 +30,7 @@ if envelope.OutputRequested("/pdf") {
     if err != nil {
         return err
     }
-    id, err := client.UploadOutput(ctx, envelope, webhook.OutputUpload{
-        Path: "/pdf", Filename: "invoice.pdf", ContentType: "application/pdf",
-        Size: int64(len(pdf)),
-    }, bytes.NewReader(pdf))
+    id, err := client.UploadBytes(ctx, envelope, "/pdf", "invoice.pdf", "application/pdf", pdf)
     if err != nil {
         return err
     }
@@ -42,10 +39,12 @@ if envelope.OutputRequested("/pdf") {
 return client.ReportOutput(ctx, envelope, output)
 ```
 
-For a signed callback, set `Signer` to a locally configured `*webhook.Signer`.
+For a signed callback, set `Signer` to the result of `webhook.LoadSigner` with
+the executor's own key files.
 For a simple outcome, use `client.Report(ctx, envelope, "hard_fail", "Card declined")`.
-For an input file, use `client.Download(ctx, envelope, id, stagingFile)` and
-discard the staged bytes on any error. See [SDK examples and retries](executor-sdks.md#report-results-and-transfer-files).
+For a file on disk, use `client.UploadFile` and `client.DownloadFile`. The
+download replaces the target path only after its size and digest match. With
+`client.Download` and your own writer, discard the staged bytes on any error. See [SDK examples and retries](executor-sdks.md#report-results-and-transfer-files).
 
 If upload fails after the invoice was issued, resume from the stored receipt.
 Never issue the invoice again to recover a missing PDF.
@@ -56,29 +55,43 @@ payload fields into shell commands or evaluating them as templates.
 
 ## Verify and authorize
 
-The public Go package consumes the bounded body. This example uses a previously loaded raw ML-DSA public key and a trusted external URL.
+The public Go package consumes the bounded body. `Trust.Verify` checks the
+signatures, account, contract and payload in one call. Load the trust settings
+once at startup from local files.
 
 ```go
 import (
     "awaitok/pkg/webhook"
-    "crypto/mldsa"
-    "net/http"
+    "os"
 )
 
-func verify(r *http.Request, target string, raw []byte) (webhook.Envelope, string, error) {
-    pk, err := mldsa.NewPublicKey(mldsa.MLDSA44(), raw)
+func loadTrust() (webhook.Trust, error) {
+    contract, err := os.ReadFile("note.create.json")
     if err != nil {
-        return webhook.Envelope{}, "", err
+        return webhook.Trust{}, err
     }
-    v := webhook.Verifier{
-        TargetURI: target, Profile: webhook.MLDSA44,
-        Keys: map[string]*mldsa.PublicKey{"primary": pk},
+    trust := webhook.Trust{
+        Verifier: webhook.Verifier{
+            TargetURI: "https://notes.example.org/hooks/notes",
+            Profile:   webhook.MLDSA44,
+        },
+        Connection: "personal", Account: "acct-personal",
+        Results: "bearer", Contract: contract,
     }
-    return v.Verify(r)
+    err = trust.AddKeyFile(webhook.MLDSA44, "primary", "primary.pub")
+    return trust, err
 }
 ```
 
-For Ed25519 supply Ed25519Keys keyed by ID and set Profile to webhook.Ed25519. Hybrid requires both maps and webhook.Hybrid. Leave Now unset for the system clock. Fail closed on any error.
+In the handler, call `envelope, key, err := trust.Verify(r)` and answer 401 on
+any error. Set `Files` to accept input files. If the Connection also sends a
+bearer token or API key, set `Credential` to the result of `Credential.Pin`.
+
+For Ed25519 set Profile to webhook.Ed25519 and add a webhook.Ed25519 key.
+Hybrid requires both keys and webhook.Hybrid. Leave Now unset for the system
+clock. Use one target URL for each Trust. An endpoint that serves several
+accounts can use `webhook.Verifier` alone, which checks signatures only, and
+must then perform steps 1 and 2 itself. `Trust.Verify` already covers both.
 
 1. Look up the verified deployment and Connection ID in a trusted mapping. Require one authorized account, a permitted type, a known contract hash and a valid payload. Compare any external account ID exactly. Never route by display label, proposer or payload.
 2. Enforce the configured authentication mode in addition to signatures. If configured, validate the bearer or API key against the same account. Reject missing, wrong-account and ambiguous credentials. Keep secrets out of logs.

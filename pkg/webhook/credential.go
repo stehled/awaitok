@@ -95,6 +95,18 @@ func (c Credential) Pin() (CredentialCheck, error) {
 	return CredentialCheck{name, sha256.Sum256([]byte(value))}, nil
 }
 
+// mode returns the envelope's auth_mode and auth_header for this credential.
+func (c CredentialCheck) mode() (string, string) {
+	switch c.name {
+	case "":
+		return "signature", ""
+	case "Authorization":
+		return "bearer", ""
+	default:
+		return "api_key", c.name
+	}
+}
+
 // Matches rejects extra or duplicate credentials, including in signature-only mode.
 func (c CredentialCheck) Matches(h http.Header) bool {
 	for k := range h {

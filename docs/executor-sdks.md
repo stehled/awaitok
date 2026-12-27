@@ -1,9 +1,30 @@
-# Python and TypeScript executor SDKs
+# Executor SDKs
 
 The [Python module](../pkg/python/awaitok.py) and [Node.js TypeScript module](../pkg/typescript/awaitok.ts)
-verify deliveries, sign callbacks and transfer files in process. Neither
-requires the AwaitOK executable. Both support Ed25519, ML-DSA-44 and hybrid
-signatures. The [Go package](writing-executors.md) also supports streaming.
+do the same work as the [Go package](writing-executors.md) in process: verify
+deliveries, sign callbacks and transfer files. None requires the AwaitOK
+executable. All support Ed25519, ML-DSA-44 and hybrid signatures.
+
+| Task | Go | TypeScript | Python |
+| --- | --- | --- | --- |
+| Verify and authorize a request | `Trust.Verify` | `verifyRequest` | `verify_request` (WSGI) |
+| Same, from raw parts | | `verify` | `verify` |
+| Signatures only | `Verifier.Verify` | `verifyEnvelope` | `verify_envelope` |
+| Load public keys | `AddKeyFile` | `encodeFile` | `encode_file` |
+| Load signing keys | `LoadSigner` | `signer` option | `signer` option |
+| Pin a bearer or API key | `Credential.Pin` | `Credential.pin` | `Credential.pin` |
+| Report an outcome | `Report` | `report` | `report` |
+| Report outputs | `ReportOutput` | `reportOutput` | `report_output` |
+| Check an optional output | `OutputRequested` | `outputRequested` | `output_requested` |
+| Upload a file on disk | `UploadFile` | `uploadFile` | `upload_file` |
+| Upload from memory | `UploadBytes` | `uploadOutput` | `upload_output` |
+| Upload a stream | `UploadOutput` | `uploadOutput` | `upload_output` |
+| Download to disk | `DownloadFile` | `downloadFile` | `download_file` |
+| Download to memory | `DownloadBytes` | `download` | `download` |
+| Download to a stream | `Download` | `downloadTo` | `download_to` |
+
+The Go client takes the verified envelope with each call. The Python and
+TypeScript clients bind one delivery when constructed.
 
 ## Install from source
 
@@ -40,45 +61,41 @@ remain compatible. The argument is ignored. Install the new dependencies before 
 
 ## Trust configuration
 
-Construct trust from local settings only. Load the contract and raw public
-keys as standard Base64. Use both key maps for hybrid mode. The URL passed
-as the third argument must reflect the actual received host, request path
-and query on a trusted listener. Preserve duplicate headers, the original
-method and the original body bytes. Reject oversized requests before
-buffering them. The signed body limit is 1 MiB.
+Construct trust from local settings only. `encode_file` and `encodeFile` load
+the contract and raw public keys as standard Base64. Use both key maps for
+hybrid mode.
+
+In Python, pass the WSGI environment to `verify_request`. Flask exposes it as
+`request.environ` and Django as `request.META`.
 
 ```python
-from base64 import b64encode
-from pathlib import Path
-from awaitok import verify, ExecutorClient
-
-def encoded(path):
-    return b64encode(Path(path).read_bytes()).decode("ascii")
+from awaitok import ExecutorClient, encode_file, verify_request
 
 trust = dict(
     target="https://notes.example.org/hooks/notes",
     profile="ml-dsa-44", connection="personal", account="acct-personal",
-    mldsa={"primary": encoded("primary.pub")},
-    contract=encoded("note.create.json"), results="bearer", files=False,
+    mldsa={"primary": encode_file("primary.pub")},
+    contract=encode_file("note.create.json"), results="bearer", files=False,
 )
-delivery = verify(trust, method, received_url, header_pairs, body_bytes)
+delivery = verify_request(trust, request.environ)  # ValueError means 401
 # After durable receipt, acknowledgment and successful execution
 client = ExecutorClient(delivery,
                         result_url="https://results.example.org/v1/results/personal")
 client.report("succeeded")
 ```
 
-```ts
-import { readFileSync } from "node:fs";
-import { verify, ExecutorClient } from "./awaitok.js";
+In TypeScript, pass the Node or Express request to `verifyRequest`.
 
-const delivery = await verify({
+```ts
+import { encodeFile, ExecutorClient, verifyRequest } from "./awaitok.js";
+
+const delivery = await verifyRequest({
   target: "https://notes.example.org/hooks/notes",
   profile: "ml-dsa-44", connection: "personal", account: "acct-personal",
-  mldsa: { primary: readFileSync("primary.pub").toString("base64") },
-  contract: readFileSync("note.create.json").toString("base64"),
+  mldsa: { primary: encodeFile("primary.pub") },
+  contract: encodeFile("note.create.json"),
   results: "bearer", files: false,
-}, method, receivedURL, headerPairs, bodyBytes);
+}, req); // a rejection means 401
 // After durable receipt, acknowledgment and successful execution
 const client = new ExecutorClient(delivery, {
   result_url: "https://results.example.org/v1/results/personal",
@@ -86,13 +103,26 @@ const client = new ExecutorClient(delivery, {
 await client.report("succeeded");
 ```
 
+Both read the body themselves, up to the signed limit of 1 MiB. Call them
+before any body parser, since the signature covers the original bytes. The
+received host, path and query must match `target`, so a proxy must preserve
+them. Use one target URL for each trust configuration.
+
+For other frameworks, call `verify(trust, method, url, headers, body)`. The URL
+must reflect the actual received host, request path and query on a trusted
+listener. Preserve duplicate headers, the original method and the original
+body bytes. Reject oversized requests before buffering them.
+
 Pass a second argument to explain a failure to reviewers, for example
 `client.report("hard_fail", "Card declined")`. See
 [result messages](webhook.md#explain-a-result).
 
-Set `account` to the empty string for a binding with no external ID. Both
-SDKs require signature-only inbound authentication (`auth.mode=signature`).
-The separate `results` setting accepts `none`, `bearer` or `signature`.
+Set `account` to the empty string for a binding with no external ID. Inbound
+authentication defaults to signature only. If the Connection also sends a
+bearer token or API key, pin it at startup in the `credential` setting, for
+example `Credential("api_key", header="X-Notes-Api-Key", secret_file="/run/secrets/notes").pin()`
+in Python or `new Credential("api_key", { header: "X-Notes-Api-Key", secret_file: "/run/secrets/notes" }).pin()`
+in TypeScript. The `results` setting accepts `none`, `bearer` or `signature`.
 Enable `files` to accept a signed input manifest. The lower-level
 `bearer_result` and `bearerResult` helpers still build unsigned bearer
 requests for applications with their own HTTP clients.
@@ -146,13 +176,16 @@ output and execution ID. Never repeat the business action. A callback HTTP
 error exposes `ExecutorError.status`. Reconcile a 409 before proceeding.
 Clients do not retry automatically.
 
+For large files use `upload_file` and `download_file`, or `uploadFile` and
+`downloadFile`. They stream without buffering the file in memory. A stream
+passed to `upload_output` or `uploadOutput` also needs its exact size.
+
 On the receiving executor, choose a file ID from the verified envelope's
-`files` list. Python returns `bytes` from `client.download(file_id)`.
-TypeScript returns a `Buffer` from `await client.download(fileID)`.
-Both check the size and SHA-256 before returning data. Both buffer the
-file in memory and default to 64 MiB per download. Adjust the limit with
-`max_bytes` in Python or the second argument in TypeScript. For streaming,
-use the Go client with staging storage.
+`files` list. Every download checks the size and SHA-256. `download_file` and
+`downloadFile` replace the target path only after both match. `download`
+returns the bytes and defaults to a 64 MiB limit, which `max_bytes` in Python
+or the second argument in TypeScript changes. When writing to your own stream
+with `download_to` or `downloadTo`, use staging storage and discard it on error.
 
 ## Handling a verified job
 
