@@ -730,9 +730,11 @@ class ExecutorClient:
         note = result_message(message)
         return self._prepare({"outcome": outcome, "message": note} if note else {"outcome": outcome})
 
-    def new_output_request(self, output):
+    def new_output_request(self, output, message=""):
         _check(isinstance(output, dict))
-        return self._prepare({"outcome": "succeeded", "output": output})
+        note = result_message(message)
+        payload = {"outcome": "succeeded", "output": output}
+        return self._prepare({**payload, "message": note} if note else payload)
 
     def new_upload_request(self, path, filename, content_type, size):
         _check(type(size) is int and size > 0)
@@ -743,8 +745,8 @@ class ExecutorClient:
     def report(self, outcome, message=""):
         self._send("result", codes=(200, 201), **self.new_result_request(outcome, message))
 
-    def report_output(self, output):
-        self._send("result", codes=(200, 201), **self.new_output_request(output))
+    def report_output(self, output, message=""):
+        self._send("result", codes=(200, 201), **self.new_output_request(output, message))
 
     def upload_file(self, path, source, content_type, *, filename=None):
         """Upload a local file without buffering it. Only use trusted local paths."""
@@ -759,7 +761,7 @@ class ExecutorClient:
             )
 
     def upload_output(self, path, filename, content_type, data, *, size=None):
-        _origin(self._files)
+        _origin(self._files, local=True)
         if isinstance(data, bytes):
             _check(size is None or size == len(data))
             size = len(data)

@@ -33,7 +33,8 @@ func TestExecutorClient(t *testing.T) {
 				e.ResultAccess = webhook.ResultAccess{Token: "akr_" + strings.Repeat("b", 43), Expires: time.Now().Unix() + 300}
 			}
 			var uploads, reports atomic.Int32
-			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var files string
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == "GET" {
 					if r.URL.Path != "/v1/actions/"+e.ActionID+"/revisions/2/files/"+id || r.Header.Get("Authorization") != "Bearer akd_"+strings.Repeat("a", 43) {
 						t.Error("wrong download")
@@ -42,7 +43,7 @@ func TestExecutorClient(t *testing.T) {
 					}
 					if mode != "bearer" {
 						v := verifier
-						v.TargetURI = "https://" + r.Host + r.URL.Path
+						v.TargetURI = files + r.URL.Path
 						if _, _, err := v.VerifyDownload(r); err != nil {
 							t.Error(err)
 							w.WriteHeader(401)
@@ -110,10 +111,10 @@ func TestExecutorClient(t *testing.T) {
 						_, _ = fmt.Fprintf(w, `{"file_id":%q,"status":"ready"}`, id)
 						return
 					}
-					_, _ = fmt.Fprintf(w, `{"file_id":%q,"status":"pending_upload","upload":{"url":%q,"method":"PUT","token":%q,"expires_at":%d}}`, id, "https://"+r.Host+path, token, time.Now().Unix()+300)
+					_, _ = fmt.Fprintf(w, `{"file_id":%q,"status":"pending_upload","upload":{"url":%q,"method":"PUT","token":%q,"expires_at":%d}}`, id, files+path, token, time.Now().Unix()+300)
 					return
 				}
-				if payload.Outcome == "succeeded" && payload.Output["pdf"] == id {
+				if payload.Outcome == "succeeded" && payload.Output["pdf"] == id && payload.Message == "issued" {
 					reports.Add(1)
 					w.WriteHeader(201)
 					return
@@ -124,9 +125,17 @@ func TestExecutorClient(t *testing.T) {
 					return
 				}
 				w.WriteHeader(400)
-			}))
+			})
+			server := httptest.NewTLSServer(handler)
 			defer server.Close()
-			c := webhook.ExecutorClient{ResultURL: server.URL + "/v1/results/billing", FilesOrigin: server.URL, Transport: server.Client().Transport}
+			files = server.URL
+			if mode == webhook.Ed25519 {
+				// A shared network namespace serves files over loopback HTTP.
+				local := httptest.NewServer(handler)
+				defer local.Close()
+				files = local.URL
+			}
+			c := webhook.ExecutorClient{ResultURL: server.URL + "/v1/results/billing", FilesOrigin: files, Transport: server.Client().Transport}
 			if mode != "bearer" {
 				c.Signer = &signer
 			}
@@ -148,7 +157,7 @@ func TestExecutorClient(t *testing.T) {
 				}
 			}
 			uploads.Store(1)
-			if err := c.ReportOutput(t.Context(), e, map[string]string{"pdf": id}); err != nil {
+			if err := c.ReportOutput(t.Context(), e, map[string]string{"pdf": id}, "issued"); err != nil {
 				t.Fatal(err)
 			}
 			if err := c.Report(t.Context(), e, "hard_fail", "declined"); err != nil {
@@ -161,7 +170,7 @@ func TestExecutorClient(t *testing.T) {
 				for _, lang := range []string{"python3", "node"} {
 					uploads.Store(0)
 					reports.Store(0)
-					testNativeClient(t, lang, server, signer, e, id)
+					testNativeClient(t, lang, server, signer, e, id, files)
 					if uploads.Load() != 1 || reports.Load() != 2 {
 						t.Fatal("unexpected native transfers", lang)
 					}
@@ -216,7 +225,7 @@ func checkTransfers(t *testing.T, c webhook.ExecutorClient, e webhook.Envelope, 
 }
 
 func TestExecutorClientRejectsBadReservations(t *testing.T) {
-	for _, mode := range []string{"origin", "path", "expired", "redirect", "put-redirect", "conflict"} {
+	for _, mode := range []string{"origin", "path", "plain", "expired", "redirect", "put-redirect", "conflict"} {
 		t.Run(mode, func(t *testing.T) {
 			const id = "6f0b976d-b00e-40be-b88f-63bc2dfa0029"
 			var puts atomic.Int32
@@ -253,7 +262,11 @@ func TestExecutorClientRejectsBadReservations(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"status":"pending_upload","file_id":%q,"upload":{"url":%q,"token":%q,"expires_at":%d,"method":"PUT"}}`, id, target, "aku_"+strings.Repeat("x", 43), expires)
 			}))
 			defer s.Close()
-			c := webhook.ExecutorClient{ResultURL: s.URL + "/v1/results/test", FilesOrigin: s.URL, Transport: s.Client().Transport}
+			origin := s.URL
+			if mode == "plain" {
+				origin = "http://files.example"
+			}
+			c := webhook.ExecutorClient{ResultURL: s.URL + "/v1/results/test", FilesOrigin: origin, Transport: s.Client().Transport}
 			e := webhook.Envelope{ConnectionID: "test", ExecutionID: "ake_" + strings.Repeat("a", 43), ResultAccess: webhook.ResultAccess{Token: "akr_" + strings.Repeat("a", 43), Expires: time.Now().Unix() + 300}}
 			_, err := c.UploadOutput(t.Context(), e, webhook.OutputUpload{Path: "/pdf", Filename: "a.pdf", ContentType: "application/pdf", Size: 1}, strings.NewReader("a"))
 			if err == nil || (mode == "put-redirect") != (puts.Load() == 1) {

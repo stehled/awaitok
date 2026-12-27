@@ -18,7 +18,7 @@ import (
 
 // Run from check-toolkit after compiling TypeScript. Both clients receive
 // a signed delivery and talk to the same TLS receiver as the Go client.
-func testNativeClient(t *testing.T, lang string, server *httptest.Server, signer webhook.Signer, e webhook.Envelope, id string) {
+func testNativeClient(t *testing.T, lang string, server *httptest.Server, signer webhook.Signer, e webhook.Envelope, id, files string) {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(name string, b []byte) string {
@@ -29,7 +29,7 @@ func testNativeClient(t *testing.T, lang string, server *httptest.Server, signer
 		return path
 	}
 	ca := write("ca.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
-	options := map[string]any{"result_url": server.URL + "/v1/results/billing", "files_origin": server.URL}
+	options := map[string]any{"result_url": server.URL + "/v1/results/billing", "files_origin": files}
 	results := "signature"
 	if signer.Profile == "bearer" {
 		results = "bearer"

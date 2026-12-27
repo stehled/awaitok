@@ -870,9 +870,10 @@ export class ExecutorClient {
     return this.prepare(note ? { outcome, message: note } : { outcome });
   }
 
-  newOutputRequest(output: Record<string, unknown>) {
+  newOutputRequest(output: Record<string, unknown>, message = "") {
     check(output && typeof output === "object" && !Array.isArray(output));
-    return this.prepare({ outcome: "succeeded", output });
+    const note = resultMessage(message);
+    return this.prepare({ outcome: "succeeded", output, ...(note && { message: note }) });
   }
 
   newUploadRequest(upload: OutputUpload) {
@@ -891,8 +892,8 @@ export class ExecutorClient {
   async report(outcome: Outcome, message = ""): Promise<void> {
     await this.post(this.newResultRequest(outcome, message));
   }
-  async reportOutput(output: Record<string, unknown>): Promise<void> {
-    await this.post(this.newOutputRequest(output));
+  async reportOutput(output: Record<string, unknown>, message = ""): Promise<void> {
+    await this.post(this.newOutputRequest(output, message));
   }
 
   async uploadFile(
@@ -925,7 +926,7 @@ export class ExecutorClient {
   ): Promise<string> {
     const files = this.options.files_origin;
     check(files);
-    origin(files);
+    origin(files, "", true);
     if (data instanceof Uint8Array) {
       check(size === undefined || size === data.byteLength);
       size = data.byteLength;

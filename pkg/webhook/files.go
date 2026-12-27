@@ -51,10 +51,16 @@ func (e Envelope) DownloadSigned(ctx context.Context, origin, id string, dst io.
 	return e.download(ctx, origin, id, dst, &signer, nil)
 }
 
-func (e Envelope) download(ctx context.Context, origin, id string, dst io.Writer, signer *Signer, transport http.RoundTripper) error {
+// filesOrigin accepts HTTPS, or HTTP on a numeric loopback address when AwaitOK
+// and the executor share a network namespace.
+func filesOrigin(origin string) bool {
 	u, err := url.Parse(origin)
-	if err != nil || u.Hostname() == "" || u.User != nil || origin != u.Scheme+"://"+u.Host ||
-		u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") || !e.Access.valid(time.Now().Unix()) {
+	return err == nil && u.Hostname() != "" && u.User == nil && origin == u.Scheme+"://"+u.Host &&
+		(u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))
+}
+
+func (e Envelope) download(ctx context.Context, origin, id string, dst io.Writer, signer *Signer, transport http.RoundTripper) error {
+	if !filesOrigin(origin) || !e.Access.valid(time.Now().Unix()) {
 		return invalid
 	}
 	for _, f := range e.Files {
