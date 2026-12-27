@@ -196,10 +196,6 @@ After verifying the webhook, keep `Envelope.ExecutionID` and
 from JSON serialization. Never log the token. Send the callback only to
 the trusted, locally configured URL and disable redirects.
 
-```go
-req, err := original.NewBearerResultRequest(ctx, resultURL, "succeeded", time.Now())
-```
-
 ```http
 POST /v1/results/personal HTTP/1.1
 Host: results.example.org
@@ -254,11 +250,8 @@ sequenceDiagram
 After verifying the original request, retain its action ID, revision,
 Connection ID, configuration digest and `Envelope.ExecutionID`. Pin the
 callback URL locally.
-Generate a fresh signed request for each retry and disable redirects.
-
-```go
-req, err := executorSigner.NewResultRequest(ctx, resultURL, original, "succeeded", time.Now())
-```
+Generate a fresh signed request for each retry and disable redirects. The SDK
+clients do this when configured with a signer.
 
 The request uses the webhook signature format and the original delivery
 key. The JSON envelope has type `awaitok.result.v1`, destination equal to
@@ -276,8 +269,7 @@ every outcome and in both modes.
 ```
 
 ```go
-req, err := original.NewBearerResultRequest(ctx, resultURL, "hard_fail", time.Now(), "Card declined by the bank")
-req, err = executorSigner.NewResultRequest(ctx, resultURL, original, "hard_fail", time.Now(), "Card declined by the bank")
+err := client.Report(ctx, envelope, "hard_fail", "Card declined by the bank")
 ```
 
 A signed callback carries the same object as its payload. For an outcome alone, the signed payload stays a plain string. Upgrade AwaitOK before executors start

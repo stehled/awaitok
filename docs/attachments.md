@@ -376,19 +376,17 @@ Pin the Files API origin in executor configuration. Use
 `Authorization: Bearer akd_…`. HEAD and Range are supported. Verify the
 complete file after reassembly. Never follow redirects with the credential.
 
-With the [Go helper](../pkg/webhook/files.go), call `Verifier.Verify` first,
-authorize the account and operation, and check the durable receipt.
-For each file, use a fresh temporary writer and discard any partial output
-on error.
+With an [executor SDK](executor-sdks.md), verify the delivery with `Trust.Verify`
+and check the durable receipt first. For each file, `DownloadFile` publishes
+the target only after checking the size and SHA-256.
 
 ```go
-if err := envelope.Download(ctx, configuredOrigin, file.ID, staging); err != nil {
+if err := client.DownloadFile(ctx, envelope, file.ID, localPath); err != nil {
     return err
 }
 ```
 
-Publish staged output only after successful verification. Choose local
-storage names independently of user filenames. Deduplicate by the signed
+Choose local storage names independently of user filenames. Deduplicate by the signed
 idempotency key and check the original digest. A retry may update the
 download grant on an existing job without repeating its effect. For
 asynchronous work, persist the job and protect the token before returning

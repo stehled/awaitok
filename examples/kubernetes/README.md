@@ -6,7 +6,7 @@ node. Never scale this Deployment horizontally. The example pins the public
 multi-platform image from commit `6e73280c66f4`. To deploy a different build,
 set `image` in `deployment.yaml` to its [digest](../../docs/docker.md#image-tags).
 [Back up the database](../../docs/operations.md#upgrade-the-review-database)
-before upgrading an existing deployment to schema 10.
+before upgrading an existing deployment.
 
 1. Prepare keys with [setup](../../QUICKSTART.md). From this directory,
    set PRIVATE_KEY to the absolute path of secrets/awaitok-ml-dsa-44 and

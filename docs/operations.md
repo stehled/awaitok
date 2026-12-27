@@ -21,27 +21,13 @@ starts at accepted success. Migrated references use the recorded success time
 when available and the migration time otherwise.
 The migration leaves stored file bytes in place.
 
-Schema 10 added workflow plans, checkpoint decisions and execution outputs.
+One upgrade applies every missing migration, even with uploads disabled. Older
+databases need more room and time.
 
-Schema 9 preserves existing deletion jobs and adds
-retry counts and deadlines. See [storage checks](attachments.md#check-file-storage)
-for the read-only CLI and monitoring.
-
-Schema 8 moves attachment content to `files/`
-and adds a durable deletion queue. On upgrades from schemas 6 and 7 the
-service exports completed files and verifies their digests before dropping
-the old content table. Reserve space for the exported files and SQLite
-journal. SQLite may retain the freed pages. Keep the entire data directory
-together if you restart an interrupted upgrade.
-
-Version 7 adds the executor key fingerprint on
-download grants and a persistent record of used signature nonces. Version 6
-adds reservations and download grants. These migrations apply
-even when uploads are disabled. When upgrading from before version 5,
-startup also backfills the frozen Connection ID
-and delivery state, builds list indexes and installs transactional triggers
-for the inbox change counter and delivery state. Allow time and free disk
-space for a write transaction over the existing data.
+| Upgrading from | Before starting |
+| --- | --- |
+| Schema 6 or 7 | Reserve space for the attachments, which move from SQLite to `files/`, and the SQLite journal. SQLite may retain the freed pages. Keep the entire data directory together if you restart an interrupted upgrade. |
+| Before schema 5 | Allow time and free disk space for a write transaction over all existing data. |
 
 Binaries supporting only schema 10 or earlier cannot open schema 11.
 For a rollback, stop writes and restore
@@ -107,8 +93,7 @@ Mount only the private file at signing_key_file, by default
 signing_key_id (default local). The Connection signature_profile defaults
 to ml-dsa-44. For ed25519 or hybrid use `keygen --alg ed25519 PRIVATE PUBLIC`
 and configure ed25519_key_file and ed25519_key_id. Hybrid requires both
-algorithms and distinct IDs. Distribute new public keys first, switch files
-and IDs, restart and retain old trust until outstanding signatures expire.
+algorithms and distinct IDs. To replace a key later, [rotate it](webhook.md#rotate-signing-keys) without a restart.
 Never reuse the published test identities.
 
 Run as an unprivileged user. For separate configuration and data directories,

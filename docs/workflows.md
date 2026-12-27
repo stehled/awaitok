@@ -271,8 +271,8 @@ delivery acknowledgment. The entire request must fit in 16 KiB.
 ```
 
 The example UUID must be replaced with a file reserved for this exact
-execution and output path. The Go helpers are `Envelope.NewBearerOutputRequest`
-and `Signer.NewOutputRequest`. The initial accepted report returns 201,
+execution and output path. The [executor SDKs](executor-sdks.md) send this with
+`ReportOutput`. The initial accepted report returns 201,
 an identical replay returns 200 and a different valid output returns 409.
 Correct invalid output and report the same execution again without repeating
 the external operation. Values are removed with the producing payload.
@@ -286,8 +286,7 @@ The [executor SDKs](executor-sdks.md#report-results-and-transfer-files) handle c
    mark an array bindable and put the file policy on its items. Configure the
    destination Connection's file limits.
 2. Use the same authenticated result endpoint and Execution ID to send this
-   reservation object before reporting success. Go provides
-   `Envelope.NewBearerUploadRequest` and `Signer.NewUploadRequest`.
+   reservation object before reporting success.
 
    ```json
    {"upload":{"path":"/pdf","filename":"invoice.pdf","content_type":"application/pdf","size":12345}}

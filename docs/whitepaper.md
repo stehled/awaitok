@@ -88,7 +88,7 @@ AwaitOK rechecks permissions on invocation. It rejects duplicate keys, unknown f
 
 A successful proposal returns an action ID and status. Pending work includes a link for a reviewer. The original proposer can read the current state with `get_action`. A [workflow runner](notifications.md#resume-an-agent-workflow) can save the action ID, disconnect and resume after an HTTP notification. AwaitOK does not implement MCP resource subscriptions. The link still requires an authorized browser session. Section 4 describes the available authentication methods and account permissions.
 
-See [configuration](https://github.com/stehled/awaitok/blob/main/docs/configuration.md), [the MCP handler](https://github.com/stehled/awaitok/blob/main/internal/proposal/http.go) and [the offline compiler](https://github.com/stehled/awaitok/blob/main/internal/catalog/schema.go).
+See [configuration](https://github.com/stehled/awaitok/blob/main/docs/configuration.md), [the MCP handler](https://github.com/stehled/awaitok/blob/main/internal/proposal/http.go) and [the offline compiler](https://github.com/stehled/awaitok/blob/main/internal/contract/contract.go).
 
 ## 2. How the review UI uses JSON Schema
 
@@ -185,7 +185,7 @@ The executor receives the same signed action format as it would outside a workfl
 
 ### Executor integration
 
-The [Go client](writing-executors.md) and [native Python and TypeScript SDKs](executor-sdks.md) verify the original delivery against locally pinned keys, destination, account and contract. Python uses `cryptography` and TypeScript uses Node crypto. Each runs in the executor process. Interoperability tests exercise signatures in both directions against the Go implementation.
+The [Go, Python and TypeScript SDKs](executor-sdks.md) verify the original delivery against locally pinned keys, destination, account and contract. Python uses `cryptography` and TypeScript uses Node crypto. Each runs in the executor process. Interoperability tests exercise signatures in both directions against the Go implementation.
 
 The executor persists a receipt before acknowledging delivery. It checks which optional fields were requested, reserves each generated file for that execution and output path, and uploads bytes to the configured Files origin. AwaitOK verifies the file against the contract and seals its digest when accepting the result. A repeated reservation can return the existing file ID. If the callback response is lost, the executor resends the stored result for the same execution. The executor remains responsible for deduplicating the external effect.
 

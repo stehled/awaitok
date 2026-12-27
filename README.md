@@ -4,7 +4,7 @@
 
 Define each action in a JSON Schema contract. AwaitOK exposes that schema to the agent over MCP and validates both the proposal and any edits made during review. Manual review is the default. A reviewer approves the exact payload and execution account unless a configured rule decides the proposal. AwaitOK then sends the approved revision and contract hash to your executor in a signed webhook. An agent can also propose a [workflow](docs/workflows.md) with dependencies and typed outputs, including generated files. A [checkpoint](docs/workflows.md#checkpoints) lets a reviewer inspect the resulting payload and attachments before a step runs. The agent can go offline as soon as it submits the proposal. Executors can [report the outcome](docs/webhook.md#execution-results) after accepting delivery.
 
-[Example contract](examples/config/note.create.json) · [Workflows](docs/workflows.md) · [Attachments](docs/attachments.md) · [Executor protocol](docs/webhook.md) · [MIT license](LICENSE)
+[Workflows](docs/workflows.md) · [Attachments](docs/attachments.md) · [Executor protocol](docs/webhook.md) · [MIT license](LICENSE)
 
 ![An agent proposes a note, a person approves one revision, and the executor records the signed delivery.](docs/assets/flow.svg)
 
@@ -93,9 +93,8 @@ review and MCP, check restart and retry behavior, and count durable notes.
 - [Grant personal and shared Connections](docs/connections.md)
 - [Test rules, import contracts and verify audit exports](docs/operator-cli.md)
 - [Configure a deployment and run the playground](docs/operator-cli.md#generate-a-deployment-interactively)
-- [Build native Python and TypeScript executors](docs/executor-sdks.md)
-- [Implement an executor](docs/writing-executors.md) with the [Go verifier](pkg/webhook)
-  or [signed webhook protocol](docs/webhook.md)
+- [Write an executor](docs/writing-executors.md) with the [Go, Python and TypeScript SDKs](docs/executor-sdks.md)
+  or the [signed webhook protocol](docs/webhook.md)
 - [Configure optional notifications](docs/notifications.md)
 - [Diagnose failures](docs/operations.md#diagnostics) and [restore a backup](docs/backup.md)
 - [Domain terms](GLOSSARY.md) and [design decisions](docs/adr)
