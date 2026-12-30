@@ -200,6 +200,14 @@ delivery object. Preserve the original body for exact numbers and byte
 comparisons. The TypeScript SDK rejects numeric magnitudes above
 `Number.MAX_SAFE_INTEGER`. Use strings for exact decimal values.
 
+The verified envelope lists fields filled by the operator in `preset_fields`,
+or `PresetFields` in Go. The list is absent without [presets](presets.md). Treat
+every other payload value as untrusted text, and
+[escape it before building HTML](presets.md#send-the-email-from-an-executor).
+
+An SDK from before presets rejects a contract with `x-awaitok-media-type`.
+Update the SDK before pinning such a contract.
+
 Return HTTP 200 or 201 once receipt is durable. Only then report an
 [execution result](webhook.md#execution-results) to a pinned local URL.
 Check the callback response and reconcile any uncertain outcome.

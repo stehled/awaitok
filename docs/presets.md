@@ -34,7 +34,9 @@ The [signature example](../examples/config/signature.json) is a complete deploym
    Use a string, number or boolean directly, or `{"file": "…"}` for text in a
    file. Paths are relative to the deployment file and cannot leave its directory.
 
-3. Update the contract's `sha256`, run `awaitok validate` and restart.
+3. Update the executor's [SDK](executor-sdks.md) and give it the same contract
+   file. Older versions reject the HTML annotation.
+4. Update the contract's `sha256`, run `awaitok validate` and restart.
 
 The field description of every other input remains visible to agents. Tell them
 there to leave out a closing, without mentioning the signature itself.

@@ -53,6 +53,7 @@ tokens out of prompts and action payloads.
 | Setting | Meaning |
 | --- | --- |
 | `files.grants.upload` | Roles that may reserve, inspect and delete their own files |
+| `files.public_base_url`, `files.listen` | External origin without a trailing slash and the listener behind it. The host must differ from the MCP and UI hosts. |
 | `files.allowed_content_types` | Exact MIME types after Go content sniffing, without parameters |
 | `files.min_free_bytes` | Free space to leave on the attachment volume, default 268435456 (256 MiB) |
 | `files.upload.max_file_bytes` | Maximum size of one file |
