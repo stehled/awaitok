@@ -33,10 +33,11 @@ remain external. The UI, init templates and schemas ship in the executable.
    type, description and inputSchema. See the [note example](../examples/config/note.create.json).
    Use a JSON Schema 2020-12 object with properties and
    `additionalProperties: false` on **every** object. Supported forms include
-   required fields, arrays with items, primitive types, enum, minimum and
-   maximum, minLength and maxLength, titles, descriptions and local
-   `#/$defs/name` references. Formats are date, time, date-time, email,
-   uri and uuid. Avoid duplicate keys, remote references and other keywords.
+   required fields, arrays with items, maxItems and uniqueItems, primitive
+   types, enum, minimum and maximum, minLength and maxLength, titles,
+   descriptions and local `#/$defs/name` references. Formats are date, time,
+   date-time, email, uri and uuid. Avoid duplicate keys, remote references and
+   keywords outside this list and the annotations below.
 2. Review the exact bytes and record the lowercase hex digest from
    `shasum -a 256 note.create.json` in the corresponding action's sha256.
    Even a newline changes the pin. Set contract to a local file name or actions.d/name.json and
@@ -50,6 +51,18 @@ remain external. The UI, init templates and schemas ship in the executable.
    including attempt one. Only HTTP 200 and 201 acknowledge delivery.
    Other outcomes retry with jitter and the same delivery key. The executor
    must deduplicate even if an earlier response was lost.
+
+To fix a value such as an email signature and hide it from agents, use a
+[preset](presets.md) on the Connection.
+
+A contract may also declare an [`outputSchema`](workflows.md#report-outputs-from-an-executor)
+for results. These annotations on a field enable optional features.
+
+| Annotation | Effect |
+| --- | --- |
+| `x-awaitok-file` | The UUID refers to an [attachment](attachments.md#configuration) with the given types and size limit. |
+| `x-awaitok-bindable` | A workflow may fill the input from an [earlier step's output](workflows.md#pass-data-between-steps). |
+| `x-awaitok-media-type` | The string is [HTML](presets.md#html-and-images). `text/html` is the only value, and only a preset can fill the field. |
 
 ## Workflow settings
 
@@ -143,6 +156,25 @@ The setting applies to the review detail, the editor, the comparison with
 revision 1 and the choice of inbox preview fields. Raw JSON stays unchanged.
 Order affects display only. After a restart it also applies to open proposals
 without invalidating them.
+
+## Set retention
+
+Add `retention` to the deployment, or to one action to override it. Values are
+whole days. An omitted value on an action uses the deployment's setting.
+
+```json
+{"retention": {"payload_days": 30, "audit_days": 365, "idempotency_days": 365, "unresolved_delivery_days": 90}}
+```
+
+| Setting | Default | Keeps |
+| --- | --- | --- |
+| `payload_days` | 30 | Payloads after acknowledgment, rejection or expiry |
+| `audit_days` | 365 | Each audit event |
+| `idempotency_days` | 365 | Request IDs after completion |
+| `unresolved_delivery_days` | 90 | Payloads and retry rights after the first exhaustion, suspension or `soft_fail` |
+
+See [what happens on expiry](operations.md#retention-and-recovery). Attachments
+have their own [shorter windows](attachments.md#storage-and-retention).
 
 ## Try a policy before enabling it
 

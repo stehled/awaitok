@@ -16,6 +16,7 @@ var errRuleSuite = errors.New("rule suite failed or empty")
 
 type ruleCase struct {
 	Name, Action, Role string
+	Connection         string
 	Identity           *catalog.Principal
 	Payload            json.RawMessage
 	Expected           struct {
@@ -84,8 +85,11 @@ func checkRule(dep *catalog.Deployment, raw []byte) (catalog.Evaluation, bool) {
 			continue
 		}
 		v, err := jsonschema.UnmarshalJSON(bytes.NewReader(t.Payload))
-		obj, ok := v.(map[string]any)
-		if err != nil || !ok || a.Validator.Validate(obj) != nil {
+		if err != nil {
+			return empty, false
+		}
+		obj, err := simulatePresets(a, t.Connection, v)
+		if err != nil {
 			return empty, false
 		}
 		r := a.Evaluate(p, roles, obj)

@@ -70,6 +70,10 @@ parallel branches, list both parents in `depends_on`. Values in `payload` are al
 `bindings` for explicitly permitted outputs from previous Steps. The entire MCP request
 must fit in 1 MiB.
 
+[Presets](presets.md) apply to each Step's Connection. `list_action_types` omits
+those fields, and a Step that sets or binds one fails validation. AwaitOK fills
+them when the plan is saved, so the Approver reviews them with the other inputs.
+
 The original authorized Proposer can read `get_workflow` with `workflow_id`.
 The response includes the overall status, revision, deadline and Step states.
 To withdraw a pending Workflow, call `withdraw_workflow` with `workflow_id` and

@@ -86,6 +86,10 @@ For the sample contract, `tools/list` exposes `propose_note_create`. Its input w
 
 AwaitOK rechecks permissions on invocation. It rejects duplicate keys, unknown fields and incorrect types without conversion. For example, a numeric title fails string validation. The selected Connection determines the destination. The agent cannot substitute a webhook URL.
 
+### Values the agent never sees
+
+Some fields belong to the account, such as an email signature. The operator can fix them on a Connection as [presets](presets.md). AwaitOK removes these fields from the tool schema and rejects a proposal that names one. Startup checks each preset against the contract. After validating the proposed values, AwaitOK adds the presets, evaluates rules on the complete payload and stores the first revision.
+
 A successful proposal returns an action ID and status. Pending work includes a link for a reviewer. The original proposer can read the current state with `get_action`. A [workflow runner](notifications.md#resume-an-agent-workflow) can save the action ID, disconnect and resume after an HTTP notification. AwaitOK does not implement MCP resource subscriptions. The link still requires an authorized browser session. Section 4 describes the available authentication methods and account permissions.
 
 See [configuration](https://github.com/stehled/awaitok/blob/main/docs/configuration.md), [the MCP handler](https://github.com/stehled/awaitok/blob/main/internal/proposal/http.go) and [the offline compiler](https://github.com/stehled/awaitok/blob/main/internal/contract/contract.go).
@@ -114,11 +118,13 @@ With the proposal from section 1 and a local **edit_paths** list containing only
 | /title | Subject | List | Read only |
 | /content | Note text | Tea | Text input |
 
+Preset fields appear in a separate section that is collapsed by default and names each added field. They are never editable. The approval covers their exact values.
+
 ### Rendering and editing
 
 The server walks the stored JSON, follows local schema references and renders nested objects and arrays recursively. It uses a schema title when available and otherwise falls back to the property name or item number. Reviewers can expand the raw JSON to check the original keys and types. The account and destination appear separately, using the stored Connection binding.
 
-The built-in HTML template supplies the layout and decision controls. Only configured scalar paths get editors. Existing booleans and single-line string enums use dropdowns. Numeric fields use text inputs with a keyboard hint to preserve exact JSON numbers. Other strings accept plain text. Missing properties and other non-string values use JSON syntax. The server validates the resulting payload against the pinned schema and rechecks prohibitions before saving a revision. Providers supply data definitions and labels. The built-in templates escape contract titles, hints, enum choices, payloads, validation errors and audit records as data. A failed edit returns HTTP 422 with the submitted values for authorized fields. The reviewer must save or discard the draft before approving.
+The built-in HTML template supplies the layout and decision controls. Only configured scalar paths get editors. Existing booleans and single-line string enums use dropdowns. Numeric fields use text inputs with a keyboard hint to preserve exact JSON numbers. Other strings accept plain text. Missing properties and other non-string values use JSON syntax. The server validates the resulting payload against the pinned schema and rechecks prohibitions before saving a revision. Providers supply data definitions and labels. The built-in templates escape contract titles, hints, enum choices, payloads, validation errors and audit records as data. The only markup shown is an [HTML preset](presets.md#html-and-images) from the operator's own file. Startup accepts a static subset without scripts, forms or remote resources, and the browser shows it in a sandboxed frame. A failed edit returns HTTP 422 with the submitted values for authorized fields. The reviewer must save or discard the draft before approving.
 
 The review UI works without JavaScript. An optional script embedded in the binary handles countdowns, copying and inbox refresh. The same SHA-256 digest pins its bytes in the Content Security Policy and the script integrity attribute. No contract or payload can supply a script URL. The browser checks the inbox with an authenticated HEAD request. Detail pages never reload automatically during review.
 
@@ -248,7 +254,7 @@ A Connection can require [executor signatures](attachments.md#executor-signature
 
 ### Signing one attempt
 
-The envelope carries the action ID, revision, type, contract and configuration fingerprints, payload, Connection details, destination and authentication profile. Secret values stay outside the envelope. A change to the selected destination must not redirect an existing approval. The configuration fingerprint excludes retention settings and credential values, so it cannot detect every operational change.
+The envelope carries the action ID, revision, type, contract and configuration fingerprints, payload, the names of any preset fields, Connection details, destination and authentication profile. Secret values stay outside the envelope. A change to the selected destination must not redirect an existing approval. The configuration fingerprint excludes retention settings and credential values, so it cannot detect every operational change.
 
 AwaitOK computes SHA-256 over the exact envelope bytes and emits a [Content-Digest field](https://www.rfc-editor.org/rfc/rfc9530.html). Its [HTTP Message Signatures](https://www.rfc-editor.org/rfc/rfc9421.html) profile covers the POST method, target URI, content type, digest and idempotency key. Signature parameters bind the key ID, algorithm, creation time and expiry. Each attempt has a 60-second signature window. Verifiers must use the original bytes. Reformatting the JSON before checking its digest can invalidate a legitimate message.
 

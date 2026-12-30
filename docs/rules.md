@@ -68,5 +68,8 @@ printf '%s\n' '{"title":"Reserved","content":"Tea"}' > note.json
 awaitok evaluate --type note.create --role operator --payload note.json
 ```
 
+Conditions can also test a field filled by a [preset](presets.md). Leave that
+field out of the simulated payload and select the account with `--connection`.
+
 Both rules match. The result is reject with rule ID reserve regardless of
 array order. Shopping selects review. Other titles fall back to manual.

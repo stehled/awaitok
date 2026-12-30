@@ -95,6 +95,7 @@ func Review(d *catalog.Deployment, s *Store, verify Verify) (http.Handler, error
 		json.NewEncoder(mac).Encode([]string{r.Header.Get(d.Access.AssertionHeader()), v.ID, v.Hash})
 		return hex.EncodeToString(mac.Sum(nil))
 	}
+	mux.HandleFunc("GET /actions/{id}/revisions/{revision}/presets/{field}", func(w http.ResponseWriter, r *http.Request) { s.previewPreset(w, r, d, verify) })
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := verify(r)
 		if err != nil {

@@ -95,6 +95,7 @@ type fileNode struct {
 	Properties map[string]*fileNode
 	Items      *fileNode
 	File       *FilePolicy `json:"x-awaitok-file"`
+	MediaType  string      `json:"x-awaitok-media-type"`
 }
 type FilePolicy struct {
 	ContentTypes []string

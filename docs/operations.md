@@ -120,8 +120,9 @@ use stderr. Check exit status. History is the durable decision record.
 
 | Symptom | Check |
 | --- | --- |
-| service_failed | Validate pins, file paths, secret permissions, signing profile, DB directory and listener conflicts. Errors intentionally omit raw inputs. |
+| service_failed | Validate pins, file paths, [preset](presets.md#rules-for-presets) values, secret permissions, signing profile, DB directory and listener conflicts. Errors intentionally omit raw inputs. |
 | Access denied or no tools | Compare hosts, issuer, key IDs, audience, clocks, roles and both grant lists. Refresh discovery per user. |
+| A field is missing from a tool | A [preset](presets.md) on any Connection hides that field from agents for the whole action type. |
 | Stale review | Reload the latest revision. Check the original deadline and configuration changes before a new proposal. |
 | Suspended or exhausted delivery | Filter History by execution state and compare receiver records by action ID and revision. Check binding, URI, CA bundle, clocks, signature keys, credentials and response status. |
 | Missing alert | Check subscriptions, URL file and notification diagnostics separately from executor delivery. |
@@ -136,7 +137,7 @@ and reports can be dropped. Offline CLI commands never send telemetry.
 
 ## Retention and recovery
 
-Set retention globally or per action. Defaults keep payloads for 30 days
+[Set retention](configuration.md#set-retention) globally or per action. Defaults keep payloads for 30 days
 after acknowledgment, rejection or expiry, audit for 365 days per event
 and request deduplication for 365 days after completion. An expired request
 ID can create new work. Unresolved deliveries lose bodies and retry rights
@@ -170,6 +171,7 @@ original identity. Unmapped users appear under their subject.
 The inbox shows up to two nonempty string fields from the current revision,
 in priority order `to`, `subject`, `title`, `body`, `message`, `content`.
 Only top-level properties declared in the matching contract are eligible.
+Fields filled by a [preset](presets.md) are never previewed.
 Each preview collapses whitespace and shows up to 96 characters. Recipients
 and message text may therefore be visible when sharing the inbox screen.
 Open the detail to check full values before approving. Set `title` and

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "signing_key_file": "/run/secrets/awaitok-ml-dsa-44",
+  "roles": {
+    "operator": [
+      {
+        "issuer": "https://your-team.cloudflareaccess.com",
+        "subject": "demo"
+      }
+    ]
+  },
+  "access": {
+    "issuer": "https://your-team.cloudflareaccess.com",
+    "keys": {},
+    "mcp": {
+      "host": "mcp.example.org",
+      "listen": "127.0.0.1:8080",
+      "audience": "replace-mcp-aud"
+    },
+    "ui": {
+      "host": "ui.example.org",
+      "listen": "127.0.0.1:8081",
+      "audience": "replace-ui-aud"
+    }
+  },
+  "connections": {
+    "office": {
+      "label": "Office",
+      "destination": "https://mail.example.org/hooks/email",
+      "external_account_id": "office@example.org",
+      "auth": {
+        "mode": "signature"
+      },
+      "grants": {
+        "use": [
+          "operator"
+        ],
+        "approve": [
+          "operator"
+        ],
+        "history": [
+          "operator"
+        ],
+        "retry": [
+          "operator"
+        ]
+      },
+      "presets": {
+        "email.send": {
+          "/signature": {
+            "file": "signatures/office.html"
+          }
+        }
+      }
+    }
+  },
+  "actions": [
+    {
+      "type": "email.send",
+      "contract": "email.signature.json",
+      "sha256": "dd169d1d3b5b3fbb3a97ac32da3050f7a13d9ed3847d6b931321aa8c21513540",
+      "connections": [
+        "office"
+      ],
+      "grants": {
+        "propose": [
+          "operator"
+        ],
+        "approve": [
+          "operator"
+        ],
+        "history": [
+          "operator"
+        ],
+        "retry": [
+          "operator"
+        ]
+      },
+      "edit_paths": [
+        "/subject",
+        "/body"
+      ],
+      "approval_ttl_seconds": 3600,
+      "max_attempts": 3,
+      "initial_backoff_seconds": 2,
+      "max_backoff_seconds": 60,
+      "timeout_seconds": 10,
+      "rules": [],
+      "field_order": [
+        "/to",
+        "/subject",
+        "/body"
+      ]
+    }
+  ]
+}

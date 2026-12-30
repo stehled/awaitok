@@ -61,6 +61,7 @@ func (v *detail) prepare(ctx context.Context, q queryer, a catalog.Action, page 
 	} else {
 		page.Fields = webui.Describe("", nil, payload)
 	}
+	v.separatePresets(a, page)
 	editPaths := webui.SortPaths(a.EditPaths, a.FieldOrder)
 	var raw bytes.Buffer
 	json.Indent(&raw, v.Envelope.Payload, "", "  ")

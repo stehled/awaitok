@@ -21,6 +21,7 @@ The body is an object. Read [a complete example](../testdata/signatures/ed25519/
 | signature_profile, auth_mode, auth_header | Selected profile and authentication settings. Header name applies to API keys. No credential values. |
 | files | Optional [attachment manifest](attachments.md#signed-download-access) for this revision. |
 | requested_outputs | Optional sorted list of [requested output paths](workflows.md#outputs-on-demand), for example `["/pdf"]`. Required fields always apply. |
+| preset_fields | Optional sorted list of payload paths filled from [operator presets](presets.md), for example `["/signature"]`. All other payload values come from the proposal or its reviewers. |
 | config_sha256 | Opaque fingerprint of the approved configuration |
 
 Use the [RFC 9530](https://www.rfc-editor.org/rfc/rfc9530) field value `sha-256=:BASE64:` for Content-Digest. BASE64 encodes the 32-byte SHA-256 of the entire body. Idempotency-Key concatenates action_id, a literal dot and revision in decimal without leading zeroes. Recompute both before accepting.

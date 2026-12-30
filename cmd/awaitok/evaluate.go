@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -19,6 +20,7 @@ func evaluate(args []string) error {
 	kind := f.String("type", "", "action type")
 	file := f.String("payload", "", "payload JSON file")
 	role := f.String("role", "", "simulated role")
+	connection := f.String("connection", "", "Connection whose presets apply")
 	var p catalog.Principal
 	f.StringVar(&p.Issuer, "issuer", "", "simulated issuer")
 	f.StringVar(&p.Subject, "subject", "", "simulated subject")
@@ -56,14 +58,30 @@ func evaluate(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := a.Validator.Validate(payload); err != nil {
+		filled, err := simulatePresets(a, *connection, payload)
+		if err != nil {
 			return err
 		}
-		result := a.Evaluate(p, roles, payload.(map[string]any))
+		result := a.Evaluate(p, roles, filled)
 		return json.NewEncoder(os.Stdout).Encode(struct {
 			catalog.Evaluation
 			Inputs any `json:"inputs"`
-		}{result, map[string]any{"type": a.Type, "issuer": p.Issuer, "subject": p.Subject, "roles": roles, "payload": payload}})
+		}{result, map[string]any{"type": a.Type, "issuer": p.Issuer, "subject": p.Subject, "roles": roles, "payload": filled}})
 	}
 	return fmt.Errorf("unknown action type")
+}
+
+// simulatePresets validates a proposed payload and fills it as a proposal
+// through the Connection would. The name is optional if there is only one choice.
+func simulatePresets(a catalog.Action, connection string, payload any) (map[string]any, error) {
+	if connection == "" && (len(a.Connections) == 1 || len(a.Presets) == 0) {
+		connection = a.Connections[0]
+	}
+	if !slices.Contains(a.Connections, connection) {
+		return nil, fmt.Errorf("choose a connection of %s for its presets", a.Type)
+	}
+	if err := a.ProposalValidator.Validate(payload); err != nil {
+		return nil, err
+	}
+	return a.Fill(connection, payload.(map[string]any)), nil
 }

@@ -6,13 +6,16 @@ node. Never scale this Deployment horizontally. The example pins the public
 multi-platform image from commit `6e73280c66f4`. To deploy a different build,
 set `image` in `deployment.yaml` to its [digest](../../docs/docker.md#image-tags).
 [Back up the database](../../docs/operations.md#upgrade-the-review-database)
-before upgrading an existing deployment.
+before upgrading an existing deployment. That build predates
+[presets](../../docs/presets.md), so choose a newer digest before using them.
 
 1. Prepare keys with [setup](../../QUICKSTART.md). From this directory,
    set PRIVATE_KEY to the absolute path of secrets/awaitok-ml-dsa-44 and
    select your target namespace and context. Keep the binary outside Git.
 2. Review configmap.yaml. Replace login settings, grants and destination.
-   Update the contract pin when its bytes change. Use a sidecar in the same
+   Update the contract pin when its bytes change. Mount each additional
+   contract or preset file by adding its key and path to the ConfigMap `items`
+   in deployment.yaml. Use a sidecar in the same
    Pod for an outbound tunnel or trusted gateway. Keep the MCP route at
    /mcp on 127.0.0.1:8080 and review on 127.0.0.1:8081.
 3. Review the namespace selector for your monitoring system and ensure

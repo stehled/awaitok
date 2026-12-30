@@ -59,7 +59,17 @@ Optional top-level settings in deployment.json default to
 
 Probes are unauthenticated. Restrict network access. No external dependency
 is polled. Retained action and delivery counts are gauges and can fall after
-purges. See [attachment metrics and alert examples](attachments.md#attachment-metrics). The oldest queued revision age is measured from its approval.
+purges. These samples use the `awaitok_` prefix. For files see
+[attachment metrics and alert examples](attachments.md#attachment-metrics).
+
+| Suffix | Meaning |
+| --- | --- |
+| `actions_pending`, `actions_approved`, `actions_rejected` | Retained actions by decision |
+| `webhook_attempts`, `webhook_failures` | Retained delivery attempts and those without a 200 or 201 |
+| `outbox_pending` | Approved revisions waiting for delivery or a retry |
+| `outbox_oldest_age_seconds` | Age of the oldest waiting revision, measured from its approval |
+| `executions_overdue` | Executions past their [result deadline](webhook.md#missing-results) |
+
 Use `docker compose exec -T awaitok /awaitok healthcheck /install/config/deployment.json`
 for a custom bind address. See [Kubernetes](../examples/kubernetes/README.md)
 for Pod IP probes. SIGTERM marks readiness unavailable and stops new work.
@@ -67,7 +77,7 @@ Allow at least 30 seconds for the bounded drain and database close.
 
 ## Upgrade and rollback
 
-1. Back up the configuration, secrets and [database and attachments](backup.md).
+1. Back up the configuration including [preset](presets.md) files, secrets and [database and attachments](backup.md).
    `docker compose exec -T awaitok /awaitok backup --output /backups/before-upgrade.db`
    requires an unused filename.
 2. Review release notes and compare Compose files. Change AWAITOK_IMAGE
@@ -77,7 +87,8 @@ Allow at least 30 seconds for the bounded drain and database close.
 3. Run validate with the new image, then
    `docker compose up -d --wait`. Recreate any sidecar
    sharing the old namespace. Review logs, probes and delivery history.
-4. On failure stop the service. Restore the matching configuration and
+4. An older image rejects configuration it does not know, such as `presets`.
+   On failure stop the service. Restore the matching configuration and
    pre-upgrade snapshot in a clean data directory, pin the previous image
    and reconcile executor receipts before resuming. Do not assume database
    downgrades or safe replay of external effects.

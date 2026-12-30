@@ -26,7 +26,7 @@ keep their original backup format.
 Encrypt, retain and expire both paths together. Backups can contain sensitive
 payloads and attachments after live retention expires.
 
-Separately back up deployment.json, pinned contracts and runtime settings.
+Separately back up deployment.json, pinned contracts, preset files and runtime settings.
 Keep signing keys, destination credentials and other referenced secret files
 in a separate protected secret backup. Preserve the receiver's durable
 deduplication records as well.

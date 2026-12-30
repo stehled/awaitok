@@ -183,6 +183,7 @@ func readInbox(ctx context.Context, tx *sql.Tx, r *http.Request, scope string, n
 func inboxPreview(e *webui.Entry, a catalog.Action, envelope []byte) {
 	var v struct {
 		Contract string                     `json:"contract_sha256"`
+		Presets  []string                   `json:"preset_fields"`
 		Payload  map[string]json.RawMessage `json:"payload"`
 	}
 	if a.Validator == nil || json.Unmarshal(envelope, &v) != nil || v.Contract != a.SHA256 || v.Payload == nil {
@@ -195,7 +196,7 @@ func inboxPreview(e *webui.Entry, a catalog.Action, envelope []byte) {
 	for _, path := range webui.SortPaths([]string{"/to", "/subject", "/title", "/body", "/message", "/content"}, a.FieldOrder) {
 		key := path[1:]
 		raw, ok := v.Payload[key]
-		if !ok {
+		if !ok || slices.Contains(v.Presets, path) {
 			continue
 		}
 		schema := a.SchemaAt(path)

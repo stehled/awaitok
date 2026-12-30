@@ -1,0 +1,14 @@
+{{define "component.presets"}}
+{{if .Presets}}
+<details class="presets">
+  <summary>Added by AwaitOK · {{range $i, $preset := .Presets}}{{if $i}}, {{end}}<bdi>{{.Label}}</bdi>{{end}}</summary>
+  <p class="hint">Fixed values from the configuration of this account. The proposer cannot see or change them.</p>
+  <dl>
+  {{range .Presets}}
+    <dt><bdi>{{.Label}}</bdi>{{if ne .Label .Key}} · <code>{{.Key}}</code>{{end}}{{if .Hint}} <small class="hint">{{.Hint}}</small>{{end}}</dt>
+    <dd>{{if .Preview}}<iframe sandbox loading="lazy" referrerpolicy="no-referrer" title="Preview of {{.Label}}" src="{{.Preview}}"></iframe><details><summary>HTML source</summary><pre>{{.Value}}</pre></details>{{else}}{{.Value}}{{end}}</dd>
+  {{end}}
+  </dl>
+</details>
+{{end}}
+{{end}}

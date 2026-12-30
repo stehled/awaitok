@@ -40,7 +40,7 @@ func (r *Renderer) Render(w http.ResponseWriter, page string, model any) {
 func (r *Renderer) RenderStatus(w http.ResponseWriter, page string, model any, status int) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; script-src '"+r.assets.integrity+"'; connect-src 'self'; manifest-src 'self'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; script-src '"+r.assets.integrity+"'; connect-src 'self'; frame-src 'self'; manifest-src 'self'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("X-Content-Type-Options", "nosniff")
 	var buf bytes.Buffer

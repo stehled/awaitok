@@ -40,6 +40,8 @@ type Verifier struct {
 func (e Envelope) OutputRequested(path string) bool { return slices.Contains(e.RequestedOutputs, path) }
 
 type Envelope struct {
+	// PresetFields lists payload paths that AwaitOK filled from operator configuration.
+	PresetFields      []string        `json:"preset_fields,omitempty"`
 	RequestedOutputs  []string        `json:"requested_outputs,omitempty"`
 	ResultAccess      ResultAccess    `json:"-"`
 	ExecutionID       string          `json:"-"`

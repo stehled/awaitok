@@ -75,6 +75,9 @@ only one account is available. For example, call `propose_note_create` with
 `{"connection":"team","payload":{"title":"Hi","content":"Hello"}}`.
 Reusing a request ID with a different authorized Connection returns a conflict.
 
+To add a signature or other fixed values to everything an account sends, set
+[presets](presets.md) on its Connection.
+
 ## Verifying account selection at one executor URL
 
 Import `awaitok/pkg/webhook` in your Go executor.

@@ -371,10 +371,11 @@ func (s *Store) propose(ctx context.Context, p catalog.Principal, roles []string
 		}
 	}
 	// A replay belongs to the original contract, even if the current schema changed.
-	if err := a.Validator.Validate(payload); err != nil {
+	if err := a.ProposalValidator.Validate(payload); err != nil {
 		return status{}, err
 	}
-	evaluation := a.Evaluate(p, roles, payload.(map[string]any))
+	filled := a.Fill(connection, payload.(map[string]any))
+	evaluation := a.Evaluate(p, roles, filled)
 	result := status{ID: uuid.NewString(), Status: map[string]string{"manual": "pending", "blocked": "blocked", "reject": "rejected", "approve": "approved"}[evaluation.Decision]}
 	if result.Status == "rejected" {
 		result.Reason = "policy_rejected"
@@ -385,11 +386,11 @@ func (s *Store) propose(ctx context.Context, p catalog.Principal, roles []string
 		return status{}, err
 	}
 	e.ActionID, e.Revision = result.ID, 1
-	e.Files, err = attach(ctx, tx, p, a, account.Files, result.ID, payload)
+	e.Files, err = attach(ctx, tx, p, a, account.Files, result.ID, filled)
 	if err != nil {
 		return status{}, err
 	}
-	e.Payload, err = json.Marshal(payload)
+	e.Payload, err = json.Marshal(filled)
 	if err != nil {
 		return status{}, err
 	}
