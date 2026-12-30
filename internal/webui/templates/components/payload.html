@@ -3,6 +3,7 @@
 {{if .Raw}}
 {{template "component.attachments" .Attachments}}
   {{template "component.fields" .Fields.Children}}
+  {{template "component.presets" .}}
   <details><summary>Raw JSON</summary><pre>{{.Raw}}</pre></details>
   {{if gt .Revision 1}}{{template "component.diff" .}}{{end}}
 {{else}}

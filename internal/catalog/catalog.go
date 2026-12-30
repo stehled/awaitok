@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"os"
@@ -77,6 +78,10 @@ type Action struct {
 	Type, Contract, SHA256 string
 	Definition             Contract           `json:"-"`
 	Validator              *jsonschema.Schema `json:"-"`
+	// Proposers see and are checked against the contract without preset fields.
+	ProposalSchema    json.RawMessage           `json:"-"`
+	ProposalValidator *jsonschema.Schema        `json:"-"`
+	Presets           map[string]map[string]any `json:"-"` // Values by Connection and path.
 }
 
 func (a Action) ToolName() string { return "propose_" + strings.ReplaceAll(a.Type, ".", "_") }
@@ -169,6 +174,9 @@ func Load(path string) (*Deployment, error) {
 				return nil, fmt.Errorf("%s: invalid edit path %q", a.Type, pointer)
 			}
 		}
+		if err := a.loadPresets(&d, root); err != nil {
+			return nil, fmt.Errorf("%s: %w", a.Type, err)
+		}
 		for _, pointer := range a.FieldOrder {
 			// "*" stands for every item of an array.
 			tokens := strings.Split(pointer, "/")
@@ -181,6 +189,9 @@ func Load(path string) (*Deployment, error) {
 				return nil, fmt.Errorf("%s: invalid field order path %q", a.Type, pointer)
 			}
 		}
+	}
+	if err := d.validatePresetTargets(); err != nil {
+		return nil, err
 	}
 	if err := d.validateNotifications(); err != nil {
 		return nil, err

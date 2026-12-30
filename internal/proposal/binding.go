@@ -27,6 +27,9 @@ func binding(a catalog.Action, id string, c catalog.Connection) (webhook.Envelop
 		ConnectionID: id, ConnectionLabel: c.Label, ExternalAccountID: c.ExternalAccountID,
 		Destination: c.Destination, SignatureProfile: c.SignatureProfile,
 		AuthMode: c.Auth.Mode, AuthHeader: c.Auth.Header,
+		// Bind which fields are preset. Their values are frozen in the payload,
+		// so changing one only affects new proposals.
+		PresetFields: a.PresetFields(id),
 	}
 	a.Connections = []string{id}
 	// Storage policy and display order do not change the approved operation.

@@ -42,6 +42,7 @@ export interface Delivery {
     type: string;
     payload: unknown;
     requested_outputs?: string[];
+    preset_fields?: string[];
     files?: { id: string; filename: string; content_type: string; size: number; sha256: string }[];
     [key: string]: unknown;
   };

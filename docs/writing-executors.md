@@ -52,6 +52,8 @@ Never issue the invoice again to recover a missing PDF.
 Treat every input as untrusted even after approval. Use parameterized queries
 and pass arguments separately to a fixed executable. Avoid interpolating
 payload fields into shell commands or evaluating them as templates.
+Escape proposed text before placing it in HTML, even next to an
+[operator's HTML preset](presets.md#send-the-email-from-an-executor).
 
 ## Verify and authorize
 

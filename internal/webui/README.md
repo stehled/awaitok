@@ -22,6 +22,8 @@ the underlying key when they differ.
 
 The proposal handlers own authentication, permissions, CSRF, transactions
 and validation. Keep untrusted values in normal html/template expressions.
+The only markup shown is an operator's [HTML preset](../../docs/presets.md#html-and-images),
+served separately with a sandbox policy and embedded in a sandboxed frame.
 Pass only the data required by a screen. Render into a buffer before writing
 to the client so a failed template cannot return a partial approval form.
 

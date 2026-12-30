@@ -22,9 +22,11 @@ func partialAction(a catalog.Action, bindings map[string]any) catalog.Action {
 	if len(bindings) == 0 {
 		return a
 	}
-	schema := *a.Validator
-	schema.Required = slices.DeleteFunc(slices.Clone(schema.Required), func(name string) bool { _, ok := bindings["/"+name]; return ok })
-	a.Validator = &schema
+	optional := func(schema jsonschema.Schema) *jsonschema.Schema {
+		schema.Required = slices.DeleteFunc(slices.Clone(schema.Required), func(name string) bool { _, ok := bindings["/"+name]; return ok })
+		return &schema
+	}
+	a.Validator, a.ProposalValidator = optional(*a.Validator), optional(*a.ProposalValidator)
 	a.EditPaths = slices.DeleteFunc(slices.Clone(a.EditPaths), func(path string) bool {
 		for dest := range bindings {
 			if path == dest || strings.HasPrefix(path, dest+"/") {

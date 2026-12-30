@@ -128,6 +128,7 @@
           "uniqueItems": true
         },
         "x-awaitok-bindable": { "type": "boolean" },
+        "x-awaitok-media-type": { "const": "text/html" },
         "x-awaitok-file": {
           "type": "object",
           "additionalProperties": false,
@@ -176,6 +177,13 @@
         }
       ],
       "allOf": [
+        {
+          "if": { "required": ["x-awaitok-media-type"] },
+          "then": {
+            "required": ["type"],
+            "properties": { "type": { "const": "string" }, "x-awaitok-bindable": { "const": false } }
+          }
+        },
         {
           "if": {
             "required": [

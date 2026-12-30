@@ -144,7 +144,7 @@ func Handler(d *catalog.Deployment, s *Store, reports *activity.Reporter, verify
 
 func inputSchema(a catalog.Action, choices []string) any {
 	var payload map[string]json.RawMessage
-	json.Unmarshal(a.Definition.InputSchema, &payload)
+	_ = json.Unmarshal(a.ProposalSchema, &payload) // Compiled at startup.
 	// Local references resolve against the contract root even inside the wrapper.
 	if payload["$defs"] != nil {
 		payload["$id"] = json.RawMessage(`"https://awaitok.invalid/schema"`)

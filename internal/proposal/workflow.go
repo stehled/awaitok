@@ -114,7 +114,7 @@ func stepDetail(d *catalog.Deployment, p catalog.Principal, a catalog.Action, st
 	}
 	e.RequestedOutputs = requested
 	e.ActionID, e.Revision = uuid.NewString(), 1
-	e.Payload, err = json.Marshal(step.Payload)
+	e.Payload, err = json.Marshal(a.Fill(step.Connection, step.Payload))
 	if err != nil {
 		return detail{}, err
 	}

@@ -7,6 +7,7 @@
   "properties": {
     "name": {"type":"string","minLength":1},
     "action": {"type":"string","minLength":1},
+    "connection": {"type":"string","minLength":1},
     "role": {"type":"string","minLength":1},
     "identity": {
       "type":"object", "additionalProperties":false,

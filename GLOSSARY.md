@@ -57,6 +57,10 @@ An **Action** that cannot receive **Approval** because a prohibition cannot be e
 **Connection**:
 A named authorization to use one **Execution account** for one or more **Action types**. A **Connection** may be personal or shared, and every **Action** selects exactly one.
 
+**Preset**:
+A value an operator fixes for one field of an **Action type** on a **Connection**. It is added to each new **Action** before review and withheld from proposers.
+_Avoid_: Default, template
+
 **Execution account**:
 The account under which an **Executor** performs an approved **Action**. It may belong to a person or organization distinct from the **Proposer** and **Approver**.
 

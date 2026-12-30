@@ -6,7 +6,7 @@ cli=dist/toolkit/awaitok
 for kind in deployment contract notification manifest rule-test; do
   "$cli" schema "$kind" | cmp - "pkg/schema/$kind-v1.json"
 done
-for config in accounts files results; do
+for config in accounts files results signature; do
   "$cli" validate "examples/config/$config.json"
 done
 "$cli" validate examples/workflow/deployment.json

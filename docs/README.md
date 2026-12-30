@@ -26,6 +26,7 @@ before letting the notes service write it to the shared account.
 | Connect a real service | [Publish an endpoint](publishing-webhooks.md#publish-an-https-endpoint) | A fixed URL, pinned keys and an account binding |
 | Set up a team | [Connections](connections.md) | Separate rights to propose, approve, inspect and retry |
 | Configure approvals | [Contracts and policy](configuration.md) | Input validation, editable fields, deadlines and rules |
+| Add a signature or fixed values | [Presets](presets.md) | Values agents never see, HTML previews and embedded images |
 | Approve dependent actions together | [Workflows](workflows.md) | Review dependencies, pass typed outputs and check generated files before delivery |
 | Send files | [Attachments](attachments.md) | Upload, review, signed access and verified downloads |
 | Get alerts | [Notifications](notifications.md) | Generic HTTP events or one Discord message per action |

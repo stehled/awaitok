@@ -88,7 +88,7 @@ func (s *Store) workflowTools(server *mcp.Server, d *catalog.Deployment, p catal
 			}
 		}
 		if len(ids) > 0 {
-			available = append(available, schemaMap{"type": a.Type, "description": a.Definition.Description, "inputSchema": a.Definition.InputSchema, "checkpoint": a.Checkpoint(""), "outputSchema": a.Definition.OutputSchema, "connections": ids})
+			available = append(available, schemaMap{"type": a.Type, "description": a.Definition.Description, "inputSchema": a.ProposalSchema, "checkpoint": a.Checkpoint(""), "outputSchema": a.Definition.OutputSchema, "connections": ids})
 		}
 	}
 	if len(available) == 0 {
@@ -160,7 +160,7 @@ func validatePlan(d *catalog.Deployment, p catalog.Principal, plan catalog.Plan)
 			fields = append(fields, fieldError{path, "action or connection unavailable"})
 			continue
 		}
-		if err := partialAction(a, step.Bindings).Validator.Validate(step.Payload); err != nil {
+		if err := partialAction(a, step.Bindings).ProposalValidator.Validate(step.Payload); err != nil {
 			collectAt(err.(*jsonschema.ValidationError), &fields, path+"/payload")
 			continue
 		}
@@ -168,7 +168,7 @@ func validatePlan(d *catalog.Deployment, p catalog.Principal, plan catalog.Plan)
 			fields = append(fields, fieldError{path + "/payload", "file inputs require output references"})
 			continue
 		}
-		if a.Prohibition(p, d.RolesFor(p), step.Payload) != "" {
+		if a.Prohibition(p, d.RolesFor(p), a.Fill(step.Connection, step.Payload)) != "" {
 			fields = append(fields, fieldError{path + "/payload", "prohibited or indeterminate"})
 			continue
 		}

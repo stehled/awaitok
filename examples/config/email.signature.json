@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "type": "email.send",
+  "description": "Send an email from the office account.",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "to": {
+        "type": "string",
+        "format": "email"
+      },
+      "subject": {
+        "type": "string",
+        "minLength": 1
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Plain text ending with the last sentence. Leave out any closing or sender name."
+      },
+      "signature": {
+        "type": "string",
+        "title": "Signature",
+        "x-awaitok-media-type": "text/html"
+      }
+    },
+    "required": [
+      "to",
+      "subject",
+      "body",
+      "signature"
+    ],
+    "additionalProperties": false
+  }
+}

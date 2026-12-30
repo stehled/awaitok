@@ -23,6 +23,8 @@ type FieldSpec struct {
 	Bindable bool        `json:"x-awaitok-bindable"`
 	File     *FilePolicy `json:"x-awaitok-file"`
 	Items    *FieldSpec
+	// MediaType marks operator markup. Only a preset can fill such a field.
+	MediaType string `json:"x-awaitok-media-type"`
 }
 
 func (a *Action) loadOutputs(d *Deployment) error {

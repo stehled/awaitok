@@ -51,6 +51,9 @@ remain external. The UI, init templates and schemas ship in the executable.
    Other outcomes retry with jitter and the same delivery key. The executor
    must deduplicate even if an earlier response was lost.
 
+To fix a value such as an email signature and hide it from agents, use a
+[preset](presets.md) on the Connection.
+
 ## Workflow settings
 
 The [workflow guide](workflows.md) covers the MCP tools and the

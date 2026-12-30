@@ -49,7 +49,8 @@ Each file contains [one test](../examples/rules/manual.json). Specify exactly
 one of `role` or `identity`. For example, replace the role with
 `"identity":{"issuer":"https://your-team.cloudflareaccess.com","subject":"demo"}`
 to use the roles assigned to that principal. A simulated role does not
-match an identity-specific rule.
+match an identity-specific rule. If the action has [presets](presets.md) and
+several Connections, name one in `connection`. Leave preset fields out of `payload`.
 
 The contract validator runs before the same policy evaluator used by MCP.
 Expect `manual`, `approve`, `reject` or `blocked`. Omit `expected.rule_id`

@@ -40,9 +40,17 @@ type Action struct {
 	Invalid, Editing                      bool
 	Errors                                []string
 	Fields                                Field
+	Presets                               []Preset
 	Raw                                   string
 	Editors                               []Editor
 	Changes                               []Change
+}
+
+// Preset is a field filled by AwaitOK rather than the proposer. Preview is
+// the URL of its isolated rendering, or empty for ordinary values.
+type Preset struct {
+	Field
+	Preview string
 }
 
 type Item struct {

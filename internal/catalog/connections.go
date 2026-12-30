@@ -26,6 +26,8 @@ type Connection struct {
 	SignatureProfile   string `json:"signature_profile"`
 	Auth               ConnectionAuth
 	Grants             map[string][]string
+	// Presets are keyed by Action type, then by field path.
+	Presets map[string]map[string]Preset `json:"presets,omitempty"`
 }
 
 type ConnectionAuth = webhook.Credential
