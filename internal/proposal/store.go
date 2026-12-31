@@ -55,15 +55,13 @@ func OpenWithBlobs(path string, objects blob.Store) (*Store, error) {
 func openMetadata(path string, objects blob.Store) (*Store, error) {
 	// A live backup holds a read lock. Let every writer connection wait for it
 	// to finish before committing, up to the same limit as the backup CLI.
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
+	// The pool replaces a connection when a client disconnects during a query.
+	// Pragmas in the DSN apply to every connection, not only to the first.
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=secure_delete(1)")
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err = db.Exec("PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON"); err != nil {
-		db.Close()
-		return nil, err
-	}
 	if err := migrate(db, objects); err != nil {
 		db.Close()
 		return nil, err
@@ -181,7 +179,52 @@ func migrate(db *sql.DB, objects blob.Store) error {
 	if _, err := tx.Exec(reviewerCheckpointSQL); err != nil {
 		return err
 	}
+	if err := deleteOrphans(tx); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// Earlier versions could lose foreign_keys when a connection was replaced. A
+// purge then left dependent rows behind, such as executor messages. Delete the
+// rows that ON DELETE CASCADE would have removed.
+func deleteOrphans(tx *sql.Tx) error {
+	rows, err := tx.Query("PRAGMA foreign_key_check")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	type orphan struct {
+		table string
+		row   sql.NullInt64
+		key   int
+	}
+	var orphans []orphan
+	for rows.Next() {
+		var o orphan
+		var parent string
+		if err := rows.Scan(&o.table, &o.row, &parent, &o.key); err != nil {
+			return err
+		}
+		orphans = append(orphans, o)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, o := range orphans {
+		var cascade bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_list(?) WHERE id=? AND on_delete='CASCADE')", o.table, o.key).Scan(&cascade); err != nil {
+			return err
+		}
+		if !cascade || !o.row.Valid {
+			continue
+		}
+		// The name comes from the database schema.
+		if _, err := tx.Exec(`DELETE FROM "`+o.table+`" WHERE rowid=?`, o.row.Int64); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // The Connection is frozen across revisions. Index a copy of its ID so

@@ -66,6 +66,17 @@
               "minimum": 1,
               "maximum": 1099511627776
             },
+            "max_concurrent_uploads": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128,
+              "default": 8
+            },
+            "max_concurrent_uploads_per_user": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
             "max_user_bytes": {
               "type": "integer",
               "minimum": 1,
@@ -429,7 +440,7 @@
           }
         },
         "mcp": {
-          "$ref": "#/$defs/channel"
+          "$ref": "#/$defs/agentChannel"
         },
         "ui": {
           "$ref": "#/$defs/channel"
@@ -617,6 +628,41 @@
           }
         }
       }
+    },
+    "agentChannel": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9.-]+$"
+        },
+        "listen": {
+          "type": "string",
+          "minLength": 1
+        },
+        "audience": {
+          "type": "string",
+          "minLength": 1
+        },
+        "max_concurrent_requests": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "default": 64
+        },
+        "max_concurrent_requests_per_user": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        }
+      },
+      "required": [
+        "host",
+        "listen",
+        "audience"
+      ],
+      "additionalProperties": false
     },
     "channel": {
       "type": "object",

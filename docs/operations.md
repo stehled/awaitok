@@ -21,6 +21,10 @@ starts at accepted success. Migrated references use the recorded success time
 when available and the migration time otherwise.
 The migration leaves stored file bytes in place.
 
+Every startup also deletes rows that belong to an already purged payload, such
+as executor messages. Earlier versions could leave them behind when a client
+disconnected during a database query.
+
 One upgrade applies every missing migration, even with uploads disabled. Older
 databases need more room and time.
 

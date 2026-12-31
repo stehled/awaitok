@@ -13,6 +13,22 @@ import (
 
 type Channel struct {
 	Host, Listen, Audience string
+	// The schema accepts these limits for MCP only.
+	Requests        int `json:"max_concurrent_requests"`
+	RequestsPerUser int `json:"max_concurrent_requests_per_user"`
+}
+
+const defaultRequests = 64
+
+// perUserLimit returns the configured share of a total, or the default one.
+func perUserLimit(limit, total, fraction int) (int, error) {
+	if limit == 0 {
+		return max(1, total/fraction), nil
+	}
+	if limit > total {
+		return 0, fmt.Errorf("per-user limit exceeds the total")
+	}
+	return limit, nil
 }
 
 func (a Access) ReviewOrigin() string {
@@ -58,6 +74,10 @@ func (a *Access) validate() error {
 	}
 	if a.MCP.Listen == a.UI.Listen && !strings.HasSuffix(a.MCP.Listen, ":0") {
 		return fmt.Errorf("access listeners must differ")
+	}
+	a.MCP.RequestsPerUser, err = perUserLimit(a.MCP.RequestsPerUser, a.MCP.Requests, 4)
+	if err != nil {
+		return fmt.Errorf("access.mcp.max_concurrent_requests_per_user: %w", err)
 	}
 	a.PublicKeys = make(map[string]*rsa.PublicKey)
 	for id, encoded := range a.Keys {

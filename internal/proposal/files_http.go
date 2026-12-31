@@ -29,6 +29,9 @@ func (s *Store) Files(d *catalog.Deployment) http.Handler {
 	mux := http.NewServeMux()
 	f := d.Files
 	origin, _ := url.Parse(f.PublicBaseURL)
+	// Slow uploads must not use up the capacity executors need for downloads.
+	uploads := newLimiter(f.Upload.Slots, f.Upload.SlotsPerUser)
+	downloads := make(chan struct{}, f.Download.Slots)
 
 	mux.HandleFunc("PUT /v1/uploads/{file}/content", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("file")
@@ -37,30 +40,29 @@ func (s *Store) Files(d *catalog.Deployment) http.Handler {
 			return
 		}
 		defer s.writing.Delete(id)
-		s.upload(w, r, d, id)
+		s.upload(w, r, d, id, uploads)
 	})
 	mux.HandleFunc("GET /v1/actions/{id}/revisions/{revision}/files/{file}", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case downloads <- struct{}{}:
+			defer func() { <-downloads }()
+		default:
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
 		s.download(w, r, d, nil)
 	})
-	slots := make(chan struct{}, f.Download.Slots)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if !f.Enabled || r.Host != origin.Host || r.URL.RawQuery != "" || r.Header.Get("Origin") != "" {
 			http.NotFound(w, r)
 			return
 		}
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		default:
-			http.Error(w, "busy", http.StatusServiceUnavailable)
-			return
-		}
 		mux.ServeHTTP(w, r)
 	})
 }
 
-func (s *Store) upload(w http.ResponseWriter, r *http.Request, d *catalog.Deployment, id string) {
+func (s *Store) upload(w http.ResponseWriter, r *http.Request, d *catalog.Deployment, id string, slots *limiter) {
 	ctx := r.Context()
 	token := bearer(r, "aku_")
 	var size int64
@@ -85,6 +87,12 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, d *catalog.Deploy
 		http.Error(w, "metadata mismatch", http.StatusBadRequest)
 		return
 	}
+	// p is the user who reserved the file, or the Connection for an output.
+	if !slots.acquire(p) {
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+		return
+	}
+	defer slots.release(p)
 	if !s.startWrite(f.MinFree, size) {
 		http.Error(w, "insufficient storage", http.StatusInsufficientStorage)
 		return

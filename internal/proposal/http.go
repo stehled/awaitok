@@ -19,6 +19,7 @@ type Verify func(*http.Request) (catalog.Principal, error)
 
 // Handler accepts only principals verified for the MCP channel.
 func Handler(d *catalog.Deployment, s *Store, reports *activity.Reporter, verify Verify) http.Handler {
+	active := newLimiter(d.Access.MCP.Requests, d.Access.MCP.RequestsPerUser)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if verify == nil {
 			http.Error(w, "unauthorized", 401)
@@ -29,6 +30,12 @@ func Handler(d *catalog.Deployment, s *Store, reports *activity.Reporter, verify
 			http.Error(w, "unauthorized", 401)
 			return
 		}
+		// Take a slot before reading the body, which a client can send slowly.
+		if !active.acquire(p) {
+			http.Error(w, "too many concurrent requests", http.StatusTooManyRequests)
+			return
+		}
+		defer active.release(p)
 		if r.Method == http.MethodPost {
 			raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 			var oversized *http.MaxBytesError
@@ -43,7 +50,12 @@ func Handler(d *catalog.Deployment, s *Store, reports *activity.Reporter, verify
 			r.Body = io.NopCloser(bytes.NewReader(raw))
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
-		server := mcp.NewServer(&mcp.Implementation{Name: "awaitok", Version: "dev"}, &mcp.ServerOptions{SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) { c.CacheScope = "private" }})
+		server := mcp.NewServer(&mcp.Implementation{Name: "awaitok", Version: "dev"}, &mcp.ServerOptions{
+			// Tools never change within a request. Without listChanged,
+			// subscriptions/listen returns at once instead of holding a slot.
+			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+			SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) { c.CacheScope = "private" },
+		})
 		authorized := map[string]bool{"get_action": true}
 		server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 			return func(ctx context.Context, method string, req mcp.Request) (result mcp.Result, err error) {

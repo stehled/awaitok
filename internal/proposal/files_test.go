@@ -50,6 +50,7 @@ func TestReservationLifecycle(t *testing.T) {
 	f.Upload.TTL = 60
 	f.Upload.Unattached = 60
 	f.Download.Slots = 1
+	f.Upload.Slots, f.Upload.SlotsPerUser = 1, 1
 	d := &catalog.Deployment{Files: f, Roles: map[string][]catalog.Principal{"writer": {p}}}
 	if err := s.ConfigureRetention(d); err != nil {
 		t.Fatal(err)

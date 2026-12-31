@@ -3,6 +3,7 @@ package catalog
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -24,6 +25,9 @@ type FileSettings struct {
 		Unattached int64 `json:"unattached_ttl_seconds"`
 		Max        int64 `json:"max_file_bytes"`
 		User       int64 `json:"max_user_bytes"`
+		Slots      int   `json:"max_concurrent_uploads"`
+		// An executor's output files count against its Connection.
+		SlotsPerUser int `json:"max_concurrent_uploads_per_user"`
 	}
 	Retention struct {
 		Delivered  int64 `json:"delivered_seconds"`
@@ -49,6 +53,7 @@ func defaultFiles() (f FileSettings) {
 	f.MinFree = 256 << 20
 	f.Upload.TTL = 900
 	f.Upload.Unattached = 3600
+	f.Upload.Slots = 8
 	f.Retention.Delivered = 86400
 	f.Retention.Unresolved = 7 * 86400
 	f.Download.TTL = 3600
@@ -64,6 +69,9 @@ func (d *Deployment) validateFiles() error {
 		if err != nil || e != nil || addr.Port() == 0 || u.Hostname() == "" || u.User != nil || f.PublicBaseURL != u.Scheme+"://"+u.Host || strings.EqualFold(u.Host, d.Access.MCP.Host) || strings.EqualFold(u.Host, d.Access.UI.Host) ||
 			u.Scheme != "https" && (u.Scheme != "http" || !addr.Addr().IsLoopback() || u.Host != f.Listen) || f.Upload.Max > f.Upload.User || f.Upload.User > f.Storage {
 			return errors.New("invalid files origin, listener or quotas")
+		}
+		if d.Files.Upload.SlotsPerUser, err = perUserLimit(f.Upload.SlotsPerUser, f.Upload.Slots, 2); err != nil {
+			return fmt.Errorf("files.upload.max_concurrent_uploads_per_user: %w", err)
 		}
 		for _, r := range f.Grants["upload"] {
 			if _, ok := d.Roles[r]; !ok {

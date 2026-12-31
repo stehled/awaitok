@@ -157,6 +157,28 @@ revision 1 and the choice of inbox preview fields. Raw JSON stays unchanged.
 Order affects display only. After a restart it also applies to open proposals
 without invalidating them.
 
+## Limit concurrent requests
+
+One MCP listener serves every agent. These optional settings in `access.mcp`
+stop one user from taking all of its capacity.
+
+```json
+{"max_concurrent_requests": 64, "max_concurrent_requests_per_user": 16}
+```
+
+| Setting | Default | Response above the limit |
+| --- | --- | --- |
+| `max_concurrent_requests` | 64 | HTTP 503 |
+| `max_concurrent_requests_per_user` | A quarter of the total, at least 1 | HTTP 429 |
+
+The per-user value cannot exceed the total. Several agents acting for the same
+person share that person's limit. Attachments have
+[separate transfer limits](attachments.md#configuration).
+
+JSON numbers can have at most 128 characters and an exponent from -400 to 400.
+This limit is fixed. AwaitOK rejects larger numbers because comparing them
+exactly is expensive.
+
 ## Set retention
 
 Add `retention` to the deployment, or to one action to override it. Values are

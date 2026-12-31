@@ -179,7 +179,7 @@ func mcpRouter() *http.ServeMux {
 	return mux
 }
 func server(channel catalog.Channel, next http.Handler, reports *activity.Reporter, component string, read, write time.Duration) *http.Server {
-	slots := make(chan struct{}, 64)
+	slots := make(chan struct{}, channel.Requests)
 	return &http.Server{
 		ErrorLog:          log.New(httpDiagnostics{}, "", 0),
 		ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 30 * time.Second,
