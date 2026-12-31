@@ -64,6 +64,8 @@ func TestEvaluate(t *testing.T) {
 	a["sha256"] = fmt.Sprintf("%x", sha256.Sum256(write("note.create.json", c)))
 	write("deployment.json", d)
 	write("payload.json", obj{"title": "Test", "content": "Body", "amount": json.Number("1e10000000")})
+	run(false, "evaluate", "--type", "note.create", "--role", "operator", "--payload", "payload.json")
+	write("payload.json", obj{"title": "Test", "content": "Body", "amount": json.Number("1e400")})
 	if out := run(true, "evaluate", "--type", "note.create", "--role", "operator", "--payload", "payload.json"); !strings.Contains(out, `"decision":"manual"`) {
 		t.Fatal(out)
 	}

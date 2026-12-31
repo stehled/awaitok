@@ -61,7 +61,9 @@ tokens out of prompts and action payloads.
 | `files.upload.token_ttl_seconds` | Upload deadline from reservation, default 900 |
 | `files.upload.unattached_ttl_seconds` | Time to propose after successful upload, default 3600 |
 | `files.download.token_ttl_seconds` | Default and ceiling for a download grant, default 3600 |
-| `files.download.max_concurrent_downloads` | Shared Files API transfer slots, default 8 |
+| `files.upload.max_concurrent_uploads` | Uploads in progress at once, default 8. Uploads never use download slots. |
+| `files.upload.max_concurrent_uploads_per_user` | Share of the upload slots one user can hold, default half and at least 1. Output files count against their Connection. |
+| `files.download.max_concurrent_downloads` | Downloads in progress at once, default 8 |
 | `connections.<id>.files` | Explicit opt-in with `enabled`, `max_files`, `max_total_bytes` and optional shorter `download_token_ttl_seconds` |
 
 The contract marks each file ID explicitly. A regular UUID stays ordinary data.

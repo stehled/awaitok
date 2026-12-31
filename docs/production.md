@@ -87,7 +87,8 @@ Allow at least 30 seconds for the bounded drain and database close.
 3. Run validate with the new image, then
    `docker compose up -d --wait`. Recreate any sidecar
    sharing the old namespace. Review logs, probes and delivery history.
-4. An older image rejects configuration it does not know, such as `presets`.
+4. An older image rejects configuration it does not know, such as `presets`
+   or `max_concurrent_requests`.
    On failure stop the service. Restore the matching configuration and
    pre-upgrade snapshot in a clean data directory, pin the previous image
    and reconcile executor receipts before resuming. Do not assume database

@@ -90,7 +90,7 @@ func Load(path string) (*Deployment, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := Deployment{Files: defaultFiles(), Management: Management{Listen: DefaultManagement}, Retention: Retention{Payload: 30, Audit: 365, Idempotency: 365, Unresolved: 90}}
+	d := Deployment{Files: defaultFiles(), Access: Access{MCP: Channel{Requests: defaultRequests}, UI: Channel{Requests: defaultRequests}}, Management: Management{Listen: DefaultManagement}, Retention: Retention{Payload: 30, Audit: 365, Idempotency: 365, Unresolved: 90}}
 	if err := DecodeFixture("deployment", b, &d); err != nil {
 		return nil, err
 	}
